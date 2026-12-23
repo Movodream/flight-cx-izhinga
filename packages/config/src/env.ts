@@ -1,0 +1,129 @@
+import { z } from 'zod';
+
+const booleanString = z
+  .enum(['true', 'false'])
+  .default('false')
+  .transform((v) => v === 'true');
+
+const envSchema = z
+  .object({
+    NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+    APP_ENV: z.enum(['local', 'test', 'staging', 'production']).default('local'),
+    SERVICE_NAME: z.string().min(1).default('flight-cx'),
+    LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
+    /** Explicit fixture mode. Production and staging refuse it. */
+    FIXTURE_MODE: booleanString,
+
+    MONGODB_URI: z.string().regex(/^mongodb(\+srv)?:\/\//, 'must be a mongodb:// URI'),
+    MONGODB_DB: z.string().min(1),
+
+    /** Optional locally. Required in staging/production. */
+    REDIS_URL: z
+      .string()
+      .regex(/^rediss?:\/\//, 'must be a redis:// or rediss:// URL')
+      .optional(),
+
+    /** Leave unset for AWS S3. Set only for an S3-compatible service. */
+    S3_ENDPOINT: z.url().optional(),
+    S3_REGION: z.string().min(1).default('us-east-1'),
+    S3_ACCESS_KEY_ID: z.string().min(1).optional(),
+    S3_SECRET_ACCESS_KEY: z.string().min(1).optional(),
+    S3_BUCKET: z.string().min(3).optional(),
+    S3_FORCE_PATH_STYLE: booleanString,
+
+    /**
+     * Browser check-in. Each airline is off by default and is switched on from the dashboard.
+     * CHECKIN_DATA_KEY is 32 random bytes, base64 encoded. It seals booking details at rest.
+     */
+    CHECKIN_DATA_KEY: z.string().min(40).max(64).optional(),
+    /** Boarding passes are personal documents: they are deleted after this many days. */
+    CHECKIN_PASS_RETENTION_DAYS: z.coerce.number().int().min(1).max(365).default(90),
+    WEATHER_API_KEY: z.string().trim().min(8).optional(),
+
+    /** Comma-separated origins allowed to call the customer packing API from a browser. */
+    SESSION_TTL_HOURS: z.coerce.number().int().min(1).max(72).default(12),
+    WORKER_HEALTH_PORT: z.coerce.number().int().min(1024).max(65535).default(4001),
+  })
+  .superRefine((env, ctx) => {
+    const deployed = env.APP_ENV === 'staging' || env.APP_ENV === 'production';
+    if (deployed && env.FIXTURE_MODE) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['FIXTURE_MODE'],
+        message: 'fixture mode is refused when APP_ENV is staging or production',
+      });
+    }
+    const s3Fields = [env.S3_ACCESS_KEY_ID, env.S3_SECRET_ACCESS_KEY, env.S3_BUCKET];
+    if (s3Fields.some(Boolean) && !s3Fields.every(Boolean)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['S3_BUCKET'],
+        message: 'S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY and S3_BUCKET must be set together',
+      });
+    }
+    if (deployed && (!env.REDIS_URL || !s3Fields.every(Boolean))) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['REDIS_URL'],
+        message: 'REDIS_URL and the S3 settings are required in staging or production',
+      });
+    }
+    if (env.APP_ENV === 'production' && env.NODE_ENV !== 'production') {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['NODE_ENV'],
+        message: 'NODE_ENV must be production when APP_ENV is production',
+      });
+    }
+  });
+
+export type Env = z.infer<typeof envSchema>;
+
+/** Storage settings when S3 is configured, otherwise undefined (feature unavailable). */
+export function storageSettings(env: Env) {
+  if (!env.S3_ACCESS_KEY_ID || !env.S3_SECRET_ACCESS_KEY || !env.S3_BUCKET) return undefined;
+  return {
+    endpoint: env.S3_ENDPOINT,
+    region: env.S3_REGION,
+    accessKeyId: env.S3_ACCESS_KEY_ID,
+    secretAccessKey: env.S3_SECRET_ACCESS_KEY,
+    bucket: env.S3_BUCKET,
+    forcePathStyle: env.S3_FORCE_PATH_STYLE,
+  };
+}
+
+export class EnvValidationError extends Error {
+  constructor(public readonly problems: string[]) {
+    super(`Invalid environment configuration:\n${problems.map((p) => `  - ${p}`).join('\n')}`);
+    this.name = 'EnvValidationError';
+  }
+}
+
+const PUBLIC_SECRET_PATTERN = /(SECRET|KEY|TOKEN|PASSWORD|MONGO|REDIS|S3|PRIVATE)/i;
+
+/** NEXT_PUBLIC_* variables are bundled into browser code, so they must not look like secrets. */
+export function findForbiddenPublicVars(source: Record<string, string | undefined>): string[] {
+  return Object.keys(source).filter(
+    (k) =>
+      k.startsWith('NEXT_PUBLIC_') && PUBLIC_SECRET_PATTERN.test(k.slice('NEXT_PUBLIC_'.length)),
+  );
+}
+
+/**
+ * Validate environment. Error messages list variable names and rules only,
+ * never the supplied values (which may be secrets).
+ */
+export function parseEnv(source: Record<string, string | undefined> = process.env): Env {
+  const problems: string[] = [];
+  for (const name of findForbiddenPublicVars(source)) {
+    problems.push(`${name}: secret-looking variables must not use the NEXT_PUBLIC_ prefix`);
+  }
+  const result = envSchema.safeParse(source);
+  if (!result.success) {
+    for (const issue of result.error.issues) {
+      problems.push(`${issue.path.join('.') || '(root)'}: ${issue.message}`);
+    }
+  }
+  if (problems.length > 0 || !result.success) throw new EnvValidationError(problems);
+  return result.data;
+}

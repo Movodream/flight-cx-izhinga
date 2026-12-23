@@ -1,0 +1,14 @@
+node_modules/
+.next/
+dist/
+coverage/
+*.tsbuildinfo
+.env
+.env.*
+!.env.example
+next-env.d.ts
+.DS_Store
+*.log
+
+# Planning documents are kept local
+docs/
