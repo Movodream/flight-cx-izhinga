@@ -10,13 +10,17 @@ import type {
 export const KIND_LABEL: Record<PlaceKind, string> = {
   hotel: 'Hotel',
   cafe: 'Café',
+  shop: 'Shop',
   poi: 'Place of interest',
+  lounge: 'Lounge',
 };
 
 export const KIND_LABEL_PLURAL: Record<PlaceKind, string> = {
   hotel: 'Hotels',
   cafe: 'Cafés',
+  shop: 'Shops',
   poi: 'Places of interest',
+  lounge: 'Lounges',
 };
 
 export const STATUS_LABEL: Record<PlaceStatus, string> = {
@@ -62,6 +66,8 @@ const ACTION_LABEL: Record<string, string> = {
   'admin.logout': 'Signed out',
   'place.create': 'Added a place',
   'place.update': 'Changed a place',
+  'place.image_add': 'Added a photo to a place',
+  'place.image_remove': 'Removed a photo from a place',
   'packing_item.create': 'Added a packing item',
   'packing_item.update': 'Changed a packing item',
   'checkin.create': 'Queued a web check-in',
@@ -74,6 +80,9 @@ const ACTION_LABEL: Record<string, string> = {
   'checkin.reopen': 'Marked a web check-in as not done',
   'checkin.update': 'Edited a web check-in',
   'checkin.delete': 'Deleted a web check-in',
+  'checkin_timing.create': 'Added an airline to the check-in timing list',
+  'checkin_timing.update': 'Changed an airline’s check-in timing',
+  'checkin_timing.delete': 'Removed an airline’s saved check-in timing',
   'booking.expire': 'Deleted a booking after its trip ended',
   'boarding_pass.delete': 'Deleted a boarding pass',
   'boarding_pass.expire': 'Boarding pass deleted after its retention period',

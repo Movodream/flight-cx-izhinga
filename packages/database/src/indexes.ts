@@ -3,6 +3,7 @@ import { AdminUserModel } from './models/admin-user';
 import { BoardingPassModel } from './models/boarding-pass';
 import { ApiClientModel } from './models/api-client';
 import { CheckinJobModel } from './models/checkin-job';
+import { CheckinTimingRuleModel } from './models/checkin-timing-rule';
 import { FlightBookingModel } from './models/flight-booking';
 import { AuditLogModel } from './models/audit-log';
 import { PackingItemModel } from './models/packing-item';
@@ -27,6 +28,7 @@ export async function ensureIndexes(): Promise<string[]> {
     PlaceModel,
     PackingItemModel,
     CheckinJobModel,
+    CheckinTimingRuleModel,
     FlightBookingModel,
     ApiClientModel,
     BoardingPassModel,

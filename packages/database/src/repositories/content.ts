@@ -1,10 +1,10 @@
 import type { ClientSession, Types } from 'mongoose';
 import { withTransaction } from '../connection';
-import { DuplicateError, NotFoundError, VersionConflictError } from '../errors';
+import { DuplicateError, InvalidStateError, NotFoundError, VersionConflictError } from '../errors';
 import { AdminUserModel } from '../models/admin-user';
 import { AuditLogModel } from '../models/audit-log';
 import { PackingItemModel, type PackingItemRecord } from '../models/packing-item';
-import { PlaceModel, type PlaceRecord } from '../models/place';
+import { PlaceModel, type PlaceImage, type PlaceRecord } from '../models/place';
 import { recordAudit } from './admin';
 
 type Actor = { actorId: Types.ObjectId; requestId: string };
@@ -29,6 +29,7 @@ export type PlaceFields = Omit<
 > & { verifiedOn?: string };
 
 const PLACE_OPTIONAL_KEYS = [
+  'country',
   'locality',
   'address',
   'airportCode',
@@ -39,6 +40,8 @@ const PLACE_OPTIONAL_KEYS = [
   'signatureItem',
   'hoursNote',
   'insight',
+  'whatToEat',
+  'whatNotToEat',
 ] as const;
 
 const placeKey = (f: PlaceFields) => [f.kind, norm(f.city), norm(f.name), norm(f.zone)].join('|');
@@ -135,6 +138,68 @@ export async function updatePlace(
     if ((err as Error)?.name === 'VersionError') throw new VersionConflictError();
     throw err;
   }
+}
+
+/** Adds a photo to a place. Refuses once the place already has `max` photos. */
+export async function addPlaceImage(
+  id: string,
+  image: Omit<PlaceImage, '_id'>,
+  max: number,
+  actor: Actor,
+): Promise<PlaceRecord> {
+  return withTransaction(async (session) => {
+    // One atomic step, so two uploads at once cannot go past the limit.
+    const updated = await PlaceModel.findOneAndUpdate(
+      { _id: id, [`images.${max - 1}`]: { $exists: false } },
+      { $push: { images: image }, $set: { updatedBy: actor.actorId } },
+      { new: true, session },
+    ).lean<PlaceRecord>();
+    if (!updated) {
+      if (await PlaceModel.exists({ _id: id }).session(session)) throw new InvalidStateError();
+      throw new NotFoundError();
+    }
+    await recordAudit(
+      {
+        actorId: actor.actorId,
+        action: 'place.image_add',
+        outcome: 'success',
+        requestId: actor.requestId,
+        resourceType: 'place',
+        resourceId: id,
+      },
+      session,
+    );
+    return updated;
+  });
+}
+
+/** Removes a photo from a place and returns it, so the stored file can be deleted. */
+export async function removePlaceImage(
+  id: string,
+  imageId: string,
+  actor: Actor,
+): Promise<PlaceImage> {
+  return withTransaction(async (session) => {
+    const before = await PlaceModel.findOneAndUpdate(
+      { _id: id, 'images._id': imageId },
+      { $pull: { images: { _id: imageId } }, $set: { updatedBy: actor.actorId } },
+      { new: false, session },
+    ).lean<PlaceRecord>();
+    const removed = before?.images?.find((i) => String(i._id) === imageId);
+    if (!before || !removed) throw new NotFoundError();
+    await recordAudit(
+      {
+        actorId: actor.actorId,
+        action: 'place.image_remove',
+        outcome: 'success',
+        requestId: actor.requestId,
+        resourceType: 'place',
+        resourceId: id,
+      },
+      session,
+    );
+    return removed;
+  });
 }
 
 // ---------- packing items ----------
@@ -265,6 +330,30 @@ export async function countContent() {
     ]),
   ]);
   return { places, packing };
+}
+
+/**
+ * Published cafés, shops, places of interest and lounges for an airport: those the team
+ * filed under the airport itself, plus those filed under the same city. Airport outlets come first.
+ */
+export async function listLocalGuruPlaces(
+  airportCode: string,
+  city: string | undefined,
+  kinds: Array<PlaceRecord['kind']>,
+  limit: number,
+): Promise<PlaceRecord[]> {
+  const code = airportCode.toUpperCase();
+  const or: Array<Record<string, unknown>> = [{ airportCode: code }];
+  if (city) or.push({ city: new RegExp(`^${escapeRegex(city)}$`, 'i') });
+  const rows = await PlaceModel.find({ kind: { $in: kinds }, status: 'published', $or: or })
+    .sort({ verifiedOn: -1, name: 1 })
+    .limit(limit)
+    .lean<PlaceRecord[]>();
+  // Outlets inside the airport first, then the rest of the city; order otherwise unchanged.
+  return [
+    ...rows.filter((r) => r.airportCode === code),
+    ...rows.filter((r) => r.airportCode !== code),
+  ];
 }
 
 /**

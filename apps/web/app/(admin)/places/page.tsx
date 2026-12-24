@@ -3,7 +3,7 @@ import { Suspense } from 'react';
 import { Skeleton } from '@/components/ui/skeleton';
 import { PlacesView } from './places-view';
 
-export const metadata: Metadata = { title: 'Hotels, cafés and places' };
+export const metadata: Metadata = { title: 'Cafés, shops and places' };
 
 export default function PlacesPage() {
   return (

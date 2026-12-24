@@ -7,6 +7,7 @@ import { Types } from 'mongoose';
 import { ok, readJson, readQuery, route } from '@/lib/api';
 import { requireAdmin } from '@/lib/auth';
 import { toPlaceDto } from '@/lib/content-dto';
+import { withImages } from '@/lib/place-images';
 import { ensureMongo } from '@/lib/runtime';
 
 export const GET = route(async (ctx) => {
@@ -14,7 +15,8 @@ export const GET = route(async (ctx) => {
   const query = readQuery(ctx.req, placeListQuerySchema);
   await ensureMongo();
   const page = await listPlaces(query);
-  return ok(ctx, { items: page.items.map(toPlaceDto), nextCursor: page.nextCursor });
+  const items = await Promise.all(page.items.map((r) => withImages(toPlaceDto(r), r)));
+  return ok(ctx, { items, nextCursor: page.nextCursor });
 });
 
 export const POST = route(async (ctx) => {
@@ -25,5 +27,5 @@ export const POST = route(async (ctx) => {
     actorId: new Types.ObjectId(admin.id),
     requestId: ctx.requestId,
   });
-  return ok(ctx, { place: toPlaceDto(created) }, 201);
+  return ok(ctx, { place: await withImages(toPlaceDto(created), created) }, 201);
 });

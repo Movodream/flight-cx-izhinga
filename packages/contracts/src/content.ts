@@ -1,6 +1,10 @@
 import { z } from 'zod';
 
-export const PLACE_KINDS = ['hotel', 'cafe', 'poi'] as const;
+export const PLACE_KINDS = ['hotel', 'cafe', 'shop', 'poi', 'lounge'] as const;
+/** What the team adds on the Places screen. Hotels are no longer added by hand. */
+export const LOCAL_GURU_KINDS = ['cafe', 'shop', 'poi', 'lounge'] as const;
+export const PLACE_IMAGE_MAX_BYTES = 5 * 1024 * 1024;
+export const PLACE_IMAGE_MAX_COUNT = 5;
 export const PLACE_STATUSES = ['draft', 'published', 'archived'] as const;
 export const PRICE_TIERS = ['budget', 'balanced', 'premium'] as const;
 export const PACKING_PROFILES = ['shared', 'adult', 'child', 'senior', 'international'] as const;
@@ -34,10 +38,24 @@ const optionalIata = z
   )
   .optional();
 
+const optionalCountry = z
+  .string()
+  .trim()
+  .toUpperCase()
+  .transform((v) => v || undefined)
+  .pipe(
+    z
+      .string()
+      .regex(/^[A-Z]{2}$/, 'Choose the country from the list')
+      .optional(),
+  )
+  .optional();
+
 export const placeInputSchema = z
   .object({
     kind: z.enum(PLACE_KINDS),
     name: z.string().trim().min(1, 'Enter a name').max(120),
+    country: optionalCountry,
     city: z.string().trim().min(1, 'Enter a city').max(80),
     locality: optionalText(80),
     address: optionalText(200),
@@ -51,6 +69,8 @@ export const placeInputSchema = z
     signatureItem: optionalText(120),
     hoursNote: optionalText(120),
     insight: optionalText(500),
+    whatToEat: optionalText(1500),
+    whatNotToEat: optionalText(1500),
     verifiedOn: z.iso.date().optional(),
     status: z.enum(PLACE_STATUSES).default('draft'),
   })
@@ -95,10 +115,17 @@ export const auditListQuerySchema = z.object({
   cursor: objectId.optional(),
 });
 
+export interface PlaceImageDto {
+  id: string;
+  /** Short-lived link: it stops working after about an hour, so it is never stored. */
+  url: string;
+}
+
 export interface PlaceDto {
   id: string;
   kind: PlaceKind;
   name: string;
+  country?: string;
   city: string;
   locality?: string;
   address?: string;
@@ -110,6 +137,9 @@ export interface PlaceDto {
   signatureItem?: string;
   hoursNote?: string;
   insight?: string;
+  whatToEat?: string;
+  whatNotToEat?: string;
+  images?: PlaceImageDto[];
   verifiedOn?: string;
   status: PlaceStatus;
   version: number;

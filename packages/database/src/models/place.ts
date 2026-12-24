@@ -1,9 +1,17 @@
 import mongoose, { Schema, type Model, type Types } from 'mongoose';
 
+export interface PlaceImage {
+  _id: Types.ObjectId;
+  key: string;
+  contentType: string;
+  sizeBytes: number;
+}
+
 export interface PlaceRecord {
   _id: Types.ObjectId;
-  kind: 'hotel' | 'cafe' | 'poi';
+  kind: 'hotel' | 'cafe' | 'shop' | 'poi' | 'lounge';
   name: string;
+  country?: string;
   city: string;
   locality?: string;
   address?: string;
@@ -15,6 +23,9 @@ export interface PlaceRecord {
   signatureItem?: string;
   hoursNote?: string;
   insight?: string;
+  whatToEat?: string;
+  whatNotToEat?: string;
+  images?: PlaceImage[];
   verifiedOn?: Date;
   status: 'draft' | 'published' | 'archived';
   /** Lower-cased kind|city|name|zone, so the same place cannot be entered twice. */
@@ -26,8 +37,9 @@ export interface PlaceRecord {
 
 const schema = new Schema(
   {
-    kind: { type: String, enum: ['hotel', 'cafe', 'poi'], required: true },
+    kind: { type: String, enum: ['hotel', 'cafe', 'shop', 'poi', 'lounge'], required: true },
     name: { type: String, required: true },
+    country: String,
     city: { type: String, required: true },
     locality: String,
     address: String,
@@ -39,6 +51,15 @@ const schema = new Schema(
     signatureItem: String,
     hoursNote: String,
     insight: String,
+    whatToEat: String,
+    whatNotToEat: String,
+    images: [
+      {
+        key: { type: String, required: true },
+        contentType: { type: String, required: true },
+        sizeBytes: { type: Number, required: true },
+      },
+    ],
     verifiedOn: Date,
     status: {
       type: String,
@@ -55,6 +76,7 @@ const schema = new Schema(
 schema.index({ dedupeKey: 1 }, { unique: true });
 schema.index({ kind: 1, status: 1, _id: -1 });
 schema.index({ city: 1 });
+schema.index({ airportCode: 1, kind: 1, status: 1 });
 
 export const PlaceModel = (mongoose.models.Place ??
   mongoose.model('Place', schema)) as Model<PlaceRecord>;

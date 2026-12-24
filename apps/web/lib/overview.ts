@@ -4,7 +4,7 @@ import { storageSettings } from '@izhinga/config';
 import { toAuditDto } from './content-dto';
 import { ensureMongo, getEnv } from './runtime';
 
-const KINDS: PlaceKind[] = ['hotel', 'cafe', 'poi'];
+const KINDS: PlaceKind[] = ['hotel', 'cafe', 'shop', 'poi', 'lounge'];
 const STATUSES: PlaceStatus[] = ['draft', 'published', 'archived'];
 
 export async function getOverview(): Promise<OverviewDto> {

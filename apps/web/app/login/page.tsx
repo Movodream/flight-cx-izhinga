@@ -82,7 +82,7 @@ export default function LoginPage() {
             Every journey, looked after.
           </h2>
           <p className="text-base leading-relaxed text-white/75">
-            Keep the hotels, cafés, places and packing lists travellers see accurate, and review
+            Keep the cafés, shops, places and packing lists travellers see accurate, and review
             every change your team makes.
           </p>
         </div>

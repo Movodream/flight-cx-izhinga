@@ -17,11 +17,14 @@ export {
   NotFoundError,
   VersionConflictError,
 } from './errors';
-export type { PlaceRecord } from './models/place';
+export type { PlaceRecord, PlaceImage } from './models/place';
 export type { PackingItemRecord } from './models/packing-item';
 export {
   listPlaces,
   listHotelsForDestination,
+  listLocalGuruPlaces,
+  addPlaceImage,
+  removePlaceImage,
   createPlace,
   updatePlace,
   listPackingItems,
@@ -104,6 +107,8 @@ export {
   saveClimate,
   saveElectrical,
   searchAirports,
+  airportsInPlace,
+  airportCountries,
 } from './repositories/geography';
 export type {
   BrowseKind,
@@ -136,9 +141,24 @@ export {
   getTripStatus,
   getLegForJob,
   listDeclinedBookings,
+  listLegsOnDate,
   listBookings,
   getTripPass,
   ConsentRequiredError,
 } from './repositories/trip-intake';
-export type { IntakeInput, IntakeLeg, IntakeResult, TripStatus } from './repositories/trip-intake';
+export type {
+  IntakeInput,
+  IntakeLeg,
+  IntakeResult,
+  LegOnDate,
+  TripStatus,
+} from './repositories/trip-intake';
 export type { FlightBookingRecord, FlightBookingLeg } from './models/flight-booking';
+export {
+  createTimingRule,
+  deleteTimingRule,
+  listTimingRules,
+  saveTimingRule,
+} from './repositories/checkin-timing';
+export type { TimingRuleInput } from './repositories/checkin-timing';
+export type { CheckinTimingRuleRecord, TimingRuleFields } from './models/checkin-timing-rule';

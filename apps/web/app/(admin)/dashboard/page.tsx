@@ -2,11 +2,12 @@ import {
   ArrowRight,
   CircleCheck,
   CircleDashed,
+  Armchair,
   Coffee,
   Database,
   HardDrive,
-  Hotel,
   Landmark,
+  Store,
   Luggage,
   Plus,
   Server,
@@ -33,8 +34,14 @@ import { getOverview } from '@/lib/overview';
 export const metadata: Metadata = { title: 'Dashboard' };
 export const dynamic = 'force-dynamic';
 
-const KINDS: PlaceKind[] = ['hotel', 'cafe', 'poi'];
-const KIND_ICON: Record<PlaceKind, LucideIcon> = { hotel: Hotel, cafe: Coffee, poi: Landmark };
+const KINDS: PlaceKind[] = ['cafe', 'shop', 'poi', 'lounge'];
+const KIND_ICON: Record<PlaceKind, LucideIcon> = {
+  hotel: Store,
+  cafe: Coffee,
+  shop: Store,
+  poi: Landmark,
+  lounge: Armchair,
+};
 
 function ServiceRow({
   icon: Icon,
@@ -97,7 +104,7 @@ export default async function DashboardPage() {
       {total === 0 ? (
         <Card>
           <EmptyState
-            icon={Hotel}
+            icon={Store}
             title="Nothing has been added yet"
             action={
               <Button asChild variant="gradient">
@@ -105,8 +112,8 @@ export default async function DashboardPage() {
               </Button>
             }
           >
-            Start with the hotels, cafés and places your team has checked. Travellers only see
-            entries marked as published.
+            Start with the cafés, shops, places and lounges your team has checked. Travellers only
+            see entries marked as published.
           </EmptyState>
         </Card>
       ) : (

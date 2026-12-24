@@ -7,6 +7,7 @@ import { Types } from 'mongoose';
 import { idParam, ok, readJson, route } from '@/lib/api';
 import { requireAdmin } from '@/lib/auth';
 import { toPlaceDto } from '@/lib/content-dto';
+import { withImages } from '@/lib/place-images';
 import { ensureMongo } from '@/lib/runtime';
 
 export const PUT = route(async (ctx) => {
@@ -18,5 +19,5 @@ export const PUT = route(async (ctx) => {
     actorId: new Types.ObjectId(admin.id),
     requestId: ctx.requestId,
   });
-  return ok(ctx, { place: toPlaceDto(updated) });
+  return ok(ctx, { place: await withImages(toPlaceDto(updated), updated) });
 });

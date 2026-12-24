@@ -93,6 +93,8 @@ schema.index({ 'legs.jobId': 1 });
 schema.index({ purgeAfter: 1 });
 // The bookings list, and the list of customers who said no.
 schema.index({ updatedAt: -1 });
+// Flights leaving on one date, for the check-in timing page.
+schema.index({ 'legs.travelDate': 1, 'consent.webCheckin': 1 });
 schema.index({ 'consent.webCheckin': 1, updatedAt: -1 });
 
 export const FlightBookingModel = (mongoose.models.FlightBooking ??

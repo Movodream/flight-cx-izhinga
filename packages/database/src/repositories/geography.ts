@@ -170,6 +170,28 @@ export async function searchAirports(query: string, limit = 20): Promise<Airport
   return overlayCorrections(exact ? [exact, ...rest.filter((a) => a.iata !== exact.iata)] : rest);
 }
 
+/**
+ * Airports in a country, narrowed to a city when one is given, for the place form's dropdown. Only
+ * airports with a code are useful there. Larger airports come first.
+ */
+export async function airportsInPlace(
+  country: string,
+  city: string | undefined,
+  limit = 40,
+): Promise<AirportView[]> {
+  const q = city?.trim().slice(0, 60);
+  const filter: Record<string, unknown> = { country: country.toUpperCase(), iata: /^[A-Z]{3}$/ };
+  if (q) {
+    const rx = new RegExp(escapeRegex(q), 'i');
+    filter.$or = [{ municipality: rx }, { name: rx }];
+  }
+  const rows = await GeoAirportModel.find(filter)
+    .sort({ kind: 1, name: 1 })
+    .limit(limit)
+    .lean<GeoAirportRecord[]>();
+  return overlayCorrections(rows);
+}
+
 export async function getAirport(iata: string): Promise<AirportView | null> {
   const row = await GeoAirportModel.findOne({ iata: iata.toUpperCase() }).lean<GeoAirportRecord>();
   if (!row) return null;
@@ -859,4 +881,14 @@ export async function storeFetchedClimate(
     if ((e as { code?: number }).code === 11000) return false; // the team's own profile is there
     throw e;
   }
+}
+
+/** The country code of each airport we know, by IATA code. Unknown airports are left out. */
+export async function airportCountries(codes: string[]): Promise<Map<string, string>> {
+  const unique = [...new Set(codes.map((c) => c.toUpperCase()))];
+  if (unique.length === 0) return new Map();
+  const rows = await GeoAirportModel.find({ iata: { $in: unique } })
+    .select('iata country')
+    .lean<Array<Pick<GeoAirportRecord, 'iata' | 'country'>>>();
+  return new Map(rows.map((r) => [r.iata, r.country]));
 }

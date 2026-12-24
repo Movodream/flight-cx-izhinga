@@ -22,6 +22,7 @@ import {
 } from '@izhinga/contracts';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { toast } from 'sonner';
+import { CheckinSwitch } from './checkin-switch';
 import { EditCheckinDialog } from './edit-dialog';
 import { CardSkeleton, CheckinCard, DeclinedCard, type CardHandlers } from './checkin-card';
 import { ManualUploadDialog, ViewCheckinDialog } from './manual-dialogs';
@@ -286,10 +287,7 @@ export function CheckinsView() {
             </SelectContent>
           </Select>
         </div>
-        <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-          <ShieldCheck className="size-3.5 text-success" />
-          Booking details are encrypted, never logged, and removed once a check-in is done.
-        </p>
+        <CheckinSwitch active="checkins" />
       </div>
 
       {error && (
@@ -471,6 +469,10 @@ export function CheckinsView() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+        <ShieldCheck className="size-3.5 text-success" />
+        Booking details are encrypted, never logged, and removed once a check-in is done.
+      </p>
       <AppAccessCard />
     </div>
   );

@@ -1,24 +1,28 @@
 'use client';
 
 import {
+  Ban,
+  BadgeCheck,
+  Check,
   CircleAlert,
-  Coffee,
-  Hotel,
-  Landmark,
+  Compass,
+  ImagePlus,
   LayoutGrid,
   LoaderCircle,
+  MapPin,
   MapPinned,
-  Pencil,
   Plus,
   Search,
+  Tag,
   type LucideIcon,
 } from 'lucide-react';
 import {
+  LOCAL_GURU_KINDS,
   PLACE_KINDS,
   PLACE_STATUSES,
-  PRICE_TIERS,
   type Page,
   type PlaceDto,
+  type PlaceImageDto,
   type PlaceKind,
   type PlaceStatus,
 } from '@izhinga/contracts';
@@ -26,10 +30,10 @@ import { useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { toast } from 'sonner';
 import { EmptyState } from '@/components/empty-state';
+import { Combobox, type ComboOption } from '@/components/combobox';
 import { Field } from '@/components/field';
 import { PageHeader } from '@/components/page-header';
 import { Alert } from '@/components/ui/alert';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -48,23 +52,19 @@ import {
   SheetHeader,
   SheetTitle,
 } from '@/components/ui/sheet';
-import { Skeleton } from '@/components/ui/skeleton';
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
 import { apiFetch, ClientApiError } from '@/lib/client';
-import { KIND_LABEL, KIND_LABEL_PLURAL, STATUS_LABEL, TIER_LABEL } from '@/lib/labels';
+import { cn } from '@/lib/utils';
+import { PlaceCard, PlaceCardSkeleton, KIND_ICON, KIND_TINT } from './place-card';
+import { KindPicker, StatusPicker } from './place-pickers';
+import { PlacePhotos, uploadPlacePhoto } from './place-photos';
+import { KIND_LABEL, KIND_LABEL_PLURAL, STATUS_LABEL } from '@/lib/labels';
 
 type Form = {
   kind: PlaceKind;
   name: string;
+  country: string;
   city: string;
   locality: string;
   address: string;
@@ -76,15 +76,16 @@ type Form = {
   signatureItem: string;
   hoursNote: string;
   insight: string;
+  whatToEat: string;
+  whatNotToEat: string;
   verifiedOn: string;
   status: PlaceStatus;
 };
 
-const KIND_ICON: Record<PlaceKind, LucideIcon> = { hotel: Hotel, cafe: Coffee, poi: Landmark };
-
 const blank = (kind: PlaceKind): Form => ({
   kind,
   name: '',
+  country: '',
   city: '',
   locality: '',
   address: '',
@@ -96,6 +97,8 @@ const blank = (kind: PlaceKind): Form => ({
   signatureItem: '',
   hoursNote: '',
   insight: '',
+  whatToEat: '',
+  whatNotToEat: '',
   verifiedOn: '',
   status: 'draft',
 });
@@ -103,6 +106,7 @@ const blank = (kind: PlaceKind): Form => ({
 const fromDto = (p: PlaceDto): Form => ({
   kind: p.kind,
   name: p.name,
+  country: p.country ?? '',
   city: p.city,
   locality: p.locality ?? '',
   address: p.address ?? '',
@@ -114,6 +118,8 @@ const fromDto = (p: PlaceDto): Form => ({
   signatureItem: p.signatureItem ?? '',
   hoursNote: p.hoursNote ?? '',
   insight: p.insight ?? '',
+  whatToEat: p.whatToEat ?? '',
+  whatNotToEat: p.whatNotToEat ?? '',
   verifiedOn: p.verifiedOn ?? '',
   status: p.status,
 });
@@ -123,6 +129,7 @@ function toPayload(f: Form) {
   return {
     kind: f.kind,
     name: f.name.trim(),
+    country: f.country,
     city: f.city.trim(),
     locality: f.locality.trim(),
     address: f.address.trim(),
@@ -134,19 +141,45 @@ function toPayload(f: Form) {
     signatureItem: f.signatureItem.trim(),
     hoursNote: f.hoursNote.trim(),
     insight: f.insight.trim(),
+    whatToEat: f.whatToEat.trim(),
+    whatNotToEat: f.whatNotToEat.trim(),
     ...(f.verifiedOn ? { verifiedOn: f.verifiedOn } : {}),
     status: f.status,
   };
 }
 
-const STATUS_VARIANT = { published: 'success', draft: 'warning', archived: 'muted' } as const;
+function Section({
+  icon: Icon,
+  title,
+  hint,
+  children,
+}: {
+  icon: LucideIcon;
+  title: string;
+  hint?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <section className="flex flex-col gap-4 rounded-2xl border border-border bg-card p-4 shadow-xs">
+      <div className="flex items-center gap-3">
+        <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-secondary text-primary">
+          <Icon className="size-4" strokeWidth={1.75} />
+        </span>
+        <div className="min-w-0">
+          <h3 className="text-sm font-semibold leading-tight">{title}</h3>
+          {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
+        </div>
+      </div>
+      {children}
+    </section>
+  );
+}
 
-const fmtDate = (d: string) =>
-  new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(d));
+type AirportChoice = { iata: string; name: string; city?: string; size?: string };
 
 export function PlacesView() {
   const params = useSearchParams();
-  const initialKind = PLACE_KINDS.find((k) => k === params.get('kind')) ?? 'all';
+  const initialKind = LOCAL_GURU_KINDS.find((k) => k === params.get('kind')) ?? 'all';
 
   const [kind, setKind] = useState<PlaceKind | 'all'>(initialKind);
   const [status, setStatus] = useState<PlaceStatus | 'all'>('all');
@@ -201,7 +234,7 @@ export function PlacesView() {
   return (
     <div className="flex flex-col gap-4">
       <PageHeader
-        title="Hotels, cafés and places"
+        title="Cafés, shops and places"
         description="Add what your team has checked in person. Travellers only see entries marked as published."
         action={
           <Button variant="gradient" onClick={() => setEditing({ place: null })}>
@@ -216,7 +249,7 @@ export function PlacesView() {
             <TabsTrigger value="all" aria-controls="places-results">
               <LayoutGrid /> All
             </TabsTrigger>
-            {PLACE_KINDS.map((k) => {
+            {LOCAL_GURU_KINDS.map((k) => {
               const Icon = KIND_ICON[k];
               return (
                 <TabsTrigger key={k} value={k} aria-controls="places-results">
@@ -264,121 +297,38 @@ export function PlacesView() {
         </Alert>
       )}
 
-      <Card id="places-results" className="overflow-hidden">
+      <div id="places-results">
         {!loading && !error && items.length === 0 ? (
-          filtered ? (
-            <EmptyState icon={Search} title="Nothing matches">
-              Try a different search, or clear the type and status filters.
-            </EmptyState>
-          ) : (
-            <EmptyState
-              icon={MapPinned}
-              title="No places yet"
-              action={
-                <Button variant="gradient" onClick={() => setEditing({ place: null })}>
-                  <Plus /> Add the first place
-                </Button>
-              }
-            >
-              Add a hotel, café or place of interest your team has checked. Keep it as a draft until
-              the details are verified.
-            </EmptyState>
-          )
+          <Card>
+            {filtered ? (
+              <EmptyState icon={Search} title="Nothing matches">
+                Try a different search, or clear the type and status filters.
+              </EmptyState>
+            ) : (
+              <EmptyState
+                icon={MapPinned}
+                title="No places yet"
+                action={
+                  <Button variant="gradient" onClick={() => setEditing({ place: null })}>
+                    <Plus /> Add the first place
+                  </Button>
+                }
+              >
+                Add a café, shop, place of interest or lounge your team has checked. Keep it as a
+                draft until the details are verified.
+              </EmptyState>
+            )}
+          </Card>
         ) : (
-          <Table className="min-w-[56rem]">
-            <TableHeader>
-              <TableRow className="hover:bg-transparent">
-                <TableHead>Name</TableHead>
-                <TableHead>Type</TableHead>
-                <TableHead>Airport</TableHead>
-                <TableHead>Details</TableHead>
-                <TableHead>Last verified</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead>
-                  <span className="sr-only">Actions</span>
-                </TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {firstLoad
-                ? Array.from({ length: 6 }, (_, i) => (
-                    <TableRow key={i} className="hover:bg-transparent">
-                      {Array.from({ length: 7 }, (_, j) => (
-                        <TableCell key={j}>
-                          <Skeleton className="h-4 w-full max-w-28" />
-                        </TableCell>
-                      ))}
-                    </TableRow>
-                  ))
-                : items.map((p) => {
-                    const Icon = KIND_ICON[p.kind];
-                    return (
-                      <TableRow key={p.id}>
-                        <TableCell>
-                          <div className="flex items-center gap-3">
-                            <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-secondary text-primary">
-                              <Icon className="size-4" strokeWidth={1.75} />
-                            </span>
-                            <span className="min-w-0">
-                              <span className="block truncate font-semibold">{p.name}</span>
-                              <span className="block truncate text-xs text-muted-foreground">
-                                {[p.locality, p.city].filter(Boolean).join(', ')}
-                              </span>
-                            </span>
-                          </div>
-                        </TableCell>
-                        <TableCell>{KIND_LABEL[p.kind]}</TableCell>
-                        <TableCell>
-                          {p.airportCode ? (
-                            <>
-                              <span className="font-semibold">{p.airportCode}</span>
-                              {p.zone && (
-                                <span className="block text-xs text-muted-foreground">
-                                  {p.zone}
-                                </span>
-                              )}
-                            </>
-                          ) : (
-                            <span className="text-muted-foreground">None</span>
-                          )}
-                        </TableCell>
-                        <TableCell>
-                          {p.kind === 'hotel' && p.priceTier ? TIER_LABEL[p.priceTier] : p.category}
-                          {p.averageSpendInr !== undefined && (
-                            <span className="block text-xs text-muted-foreground">
-                              About ₹{p.averageSpendInr.toLocaleString('en-IN')} per person
-                            </span>
-                          )}
-                        </TableCell>
-                        <TableCell className="whitespace-nowrap">
-                          {p.verifiedOn ? (
-                            <time dateTime={p.verifiedOn}>{fmtDate(p.verifiedOn)}</time>
-                          ) : (
-                            <span className="text-muted-foreground">Not verified</span>
-                          )}
-                        </TableCell>
-                        <TableCell>
-                          <Badge variant={STATUS_VARIANT[p.status]} dot>
-                            {STATUS_LABEL[p.status]}
-                          </Badge>
-                        </TableCell>
-                        <TableCell className="text-right">
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => setEditing({ place: p })}
-                            aria-label={`Edit ${p.name}`}
-                          >
-                            <Pencil /> Edit
-                          </Button>
-                        </TableCell>
-                      </TableRow>
-                    );
-                  })}
-            </TableBody>
-          </Table>
+          <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+            {firstLoad
+              ? Array.from({ length: 6 }, (_, i) => <PlaceCardSkeleton key={i} />)
+              : items.map((p) => (
+                  <PlaceCard key={p.id} place={p} onEdit={() => setEditing({ place: p })} />
+                ))}
+          </ul>
         )}
-      </Card>
+      </div>
 
       {cursor && (
         <div className="flex justify-center">
@@ -391,11 +341,15 @@ export function PlacesView() {
       {editing && (
         <PlaceDrawer
           place={editing.place}
-          defaultKind={kind === 'all' ? 'hotel' : kind}
+          defaultKind={kind === 'all' ? 'cafe' : kind}
           onClose={closeDrawer}
           onSaved={(name, isNew) => {
             setEditing(null);
             toast.success(isNew ? `Added ${name}` : `Saved changes to ${name}`);
+            void load();
+          }}
+          onAddedAnother={(name) => {
+            toast.success(`Added ${name}. Add the next one.`);
             void load();
           }}
         />
@@ -409,11 +363,13 @@ function PlaceDrawer({
   defaultKind,
   onClose,
   onSaved,
+  onAddedAnother,
 }: {
   place: PlaceDto | null;
   defaultKind: PlaceKind;
   onClose: () => void;
   onSaved: (name: string, isNew: boolean) => void;
+  onAddedAnother: (name: string) => void;
 }) {
   const [form, setForm] = useState<Form>(place ? fromDto(place) : blank(defaultKind));
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -422,20 +378,100 @@ function PlaceDrawer({
   const set = <K extends keyof Form>(key: K, value: Form[K]) =>
     setForm((f) => ({ ...f, [key]: value }));
 
-  async function submit(e: FormEvent) {
-    e.preventDefault();
+  const [countries, setCountries] = useState<Array<{ code: string; name: string }>>([]);
+  const [airports, setAirports] = useState<AirportChoice[]>([]);
+  const [airportsBusy, setAirportsBusy] = useState(false);
+  const [images, setImages] = useState<PlaceImageDto[]>(place?.images ?? []);
+  const [pending, setPending] = useState<File[]>([]);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const formRef = useRef<HTMLFormElement>(null);
+
+  useEffect(() => {
+    apiFetch<{ countries: Array<{ code: string; name: string }> }>(
+      '/api/v1/admin/geography/countries',
+    )
+      .then((r) => setCountries(r.countries.map(({ code, name }) => ({ code, name }))))
+      .catch(() => undefined);
+  }, []);
+
+  // The airports of the chosen country. The city only decides which come first, so typing a city
+  // never reloads the list.
+  useEffect(() => {
+    if (!form.country) {
+      setAirports([]);
+      return;
+    }
+    let live = true;
+    setAirportsBusy(true);
+    apiFetch<{ airports: AirportChoice[] }>(
+      `/api/v1/admin/geography/airports-in?country=${form.country}`,
+    )
+      .then((r) => live && setAirports(r.airports))
+      .catch(() => live && setAirports([]))
+      .finally(() => live && setAirportsBusy(false));
+    return () => {
+      live = false;
+    };
+  }, [form.country]);
+
+  function changeCountry(code: string) {
+    // A different country has different airports, so a chosen airport no longer applies.
+    setForm((f) => ({ ...f, country: code, airportCode: code === f.country ? f.airportCode : '' }));
+  }
+
+  async function save(addAnother: boolean) {
     setBusy(true);
     setErrors({});
     setFormError(null);
     try {
       const payload = toPayload(form);
+      let saved: PlaceDto | undefined;
       if (place) {
         await apiFetch(`/api/v1/admin/places/${place.id}`, {
           method: 'PUT',
           body: JSON.stringify({ ...payload, expectedVersion: place.version }),
         });
       } else {
-        await apiFetch('/api/v1/admin/places', { method: 'POST', body: JSON.stringify(payload) });
+        saved = (
+          await apiFetch<{ place: PlaceDto }>('/api/v1/admin/places', {
+            method: 'POST',
+            body: JSON.stringify(payload),
+          })
+        ).place;
+      }
+      let failed = 0;
+      if (saved) {
+        for (const file of pending) {
+          try {
+            await uploadPlacePhoto(saved.id, file);
+          } catch {
+            failed += 1;
+          }
+        }
+      }
+      if (failed > 0) {
+        toast.error(
+          `${payload.name} was saved, but ${failed} photo${failed === 1 ? '' : 's'} could not be uploaded. Open the place to add ${failed === 1 ? 'it' : 'them'} again.`,
+        );
+      }
+      if (addAnother && !place) {
+        onAddedAnother(payload.name);
+        // The next outlet is usually in the same place, so the location and status are kept.
+        setForm((f) => ({
+          ...blank(f.kind),
+          country: f.country,
+          city: f.city,
+          locality: f.locality,
+          airportCode: f.airportCode,
+          status: f.status,
+          verifiedOn: f.verifiedOn,
+        }));
+        setPending([]);
+        setImages([]);
+        setBusy(false);
+        scrollRef.current?.scrollTo({ top: 0 });
+        formRef.current?.querySelector<HTMLInputElement>('[name="place-name"]')?.focus();
+        return;
       }
       onSaved(payload.name, !place);
     } catch (err) {
@@ -447,18 +483,57 @@ function PlaceDrawer({
     }
   }
 
-  const isHotel = form.kind === 'hotel';
+  function submit(e: FormEvent) {
+    e.preventDefault();
+    void save(false);
+  }
+
+  // Airports in the typed city come first; the saved one stays selectable if it is not in the list.
+  const cityText = form.city.trim().toLowerCase();
+  const inCity = (a: AirportChoice) =>
+    cityText !== '' &&
+    ((a.city ?? '').toLowerCase().includes(cityText) || a.name.toLowerCase().includes(cityText));
+  const airportOptions: ComboOption[] = [
+    ...(form.airportCode && !airports.some((a) => a.iata === form.airportCode)
+      ? [{ value: form.airportCode, badge: form.airportCode, label: 'Saved airport' }]
+      : []),
+    ...[...airports]
+      .sort((a, b) => Number(inCity(b)) - Number(inCity(a)))
+      .map((a) => ({
+        value: a.iata,
+        badge: a.iata,
+        label: a.name,
+        ...(a.city ? { description: a.city } : {}),
+      })),
+  ];
+
+  const HeaderIcon = KIND_ICON[form.kind];
   return (
     <Sheet open onOpenChange={(open) => !open && onClose()}>
-      <SheetContent>
-        <SheetHeader>
-          <SheetTitle>{place ? `Edit ${place.name}` : 'Add a place'}</SheetTitle>
-          <SheetDescription>
-            Only published places are shown to travellers. Save as a draft until verified.
-          </SheetDescription>
+      <SheetContent className="sm:max-w-[38rem]">
+        <SheetHeader className="flex-row items-center gap-3.5">
+          <span
+            className={cn(
+              'grid size-11 shrink-0 place-items-center rounded-xl bg-gradient-to-br shadow-xs transition-colors',
+              KIND_TINT[form.kind],
+            )}
+          >
+            <HeaderIcon className="size-5" strokeWidth={1.75} />
+          </span>
+          <div className="min-w-0">
+            <SheetTitle className="truncate">
+              {place ? `Edit ${place.name}` : `Add a ${KIND_LABEL[form.kind].toLowerCase()}`}
+            </SheetTitle>
+            <SheetDescription>
+              Only published places reach the app. Keep it as a draft until you have checked it.
+            </SheetDescription>
+          </div>
         </SheetHeader>
-        <form onSubmit={submit} className="flex min-h-0 flex-1 flex-col">
-          <div className="flex flex-1 flex-col gap-4 overflow-y-auto px-5 py-4">
+        <form ref={formRef} onSubmit={submit} className="flex min-h-0 flex-1 flex-col">
+          <div
+            ref={scrollRef}
+            className="flex flex-1 flex-col gap-4 overflow-y-auto bg-secondary/40 px-5 py-4"
+          >
             {formError && (
               <Alert variant="destructive">
                 <CircleAlert />
@@ -466,49 +541,71 @@ function PlaceDrawer({
               </Alert>
             )}
 
-            <Field label="Type" error={errors.kind}>
-              {({ id }) => (
-                <Select value={form.kind} onValueChange={(v) => set('kind', v as PlaceKind)}>
-                  <SelectTrigger id={id}>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {PLACE_KINDS.map((k) => (
-                      <SelectItem key={k} value={k}>
-                        {KIND_LABEL[k]}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              )}
-            </Field>
-            <Field label="Name" error={errors.name}>
-              {({ id, describedBy, invalid }) => (
-                <Input
-                  id={id}
-                  aria-describedby={describedBy}
-                  aria-invalid={invalid}
-                  required
-                  maxLength={120}
-                  value={form.name}
-                  onChange={(e) => set('name', e.target.value)}
-                />
-              )}
-            </Field>
-            <div className="grid grid-cols-2 gap-4">
-              <Field label="City" error={errors.city}>
+            <Section
+              icon={Tag}
+              title="What it is"
+              hint="Pick the type, then give it the name travellers know"
+            >
+              <KindPicker
+                value={form.kind}
+                kinds={form.kind === 'hotel' ? PLACE_KINDS : LOCAL_GURU_KINDS}
+                onChange={(k) => set('kind', k)}
+              />
+              <Field label="Name" error={errors.name}>
                 {({ id, describedBy, invalid }) => (
                   <Input
                     id={id}
                     aria-describedby={describedBy}
                     aria-invalid={invalid}
                     required
-                    maxLength={80}
-                    value={form.city}
-                    onChange={(e) => set('city', e.target.value)}
+                    name="place-name"
+                    maxLength={120}
+                    value={form.name}
+                    onChange={(e) => set('name', e.target.value)}
                   />
                 )}
               </Field>
+            </Section>
+            <Section
+              icon={MapPin}
+              title="Where it is"
+              hint="Choose the country and city to see its airports"
+            >
+              <div className="grid grid-cols-2 gap-4">
+                <Field label="Country" error={errors.country}>
+                  {({ id, describedBy, invalid }) => (
+                    <Combobox
+                      id={id}
+                      value={form.country}
+                      options={countries.map((c) => ({
+                        value: c.code,
+                        label: c.name,
+                        hint: c.code,
+                      }))}
+                      onChange={changeCountry}
+                      placeholder="Choose a country"
+                      searchPlaceholder="Search countries"
+                      emptyText="No country matches"
+                      clearLabel="No country"
+                      invalid={invalid}
+                      describedBy={describedBy}
+                    />
+                  )}
+                </Field>
+                <Field label="City" error={errors.city}>
+                  {({ id, describedBy, invalid }) => (
+                    <Input
+                      id={id}
+                      aria-describedby={describedBy}
+                      aria-invalid={invalid}
+                      required
+                      maxLength={80}
+                      value={form.city}
+                      onChange={(e) => set('city', e.target.value)}
+                    />
+                  )}
+                </Field>
+              </div>
               <Field label="Area" hint="Locality or neighbourhood" error={errors.locality}>
                 {({ id, describedBy, invalid }) => (
                   <Input
@@ -521,33 +618,53 @@ function PlaceDrawer({
                   />
                 )}
               </Field>
-            </div>
-            <Field label="Address" error={errors.address}>
-              {({ id, describedBy, invalid }) => (
-                <Input
-                  id={id}
-                  aria-describedby={describedBy}
-                  aria-invalid={invalid}
-                  maxLength={200}
-                  value={form.address}
-                  onChange={(e) => set('address', e.target.value)}
-                />
-              )}
-            </Field>
-            <div className="grid grid-cols-2 gap-4">
-              <Field
-                label="Airport code"
-                hint="Only for airport outlets, such as DEL"
-                error={errors.airportCode}
-              >
+              <Field label="Address" error={errors.address}>
                 {({ id, describedBy, invalid }) => (
                   <Input
                     id={id}
                     aria-describedby={describedBy}
                     aria-invalid={invalid}
-                    maxLength={3}
+                    maxLength={200}
+                    value={form.address}
+                    onChange={(e) => set('address', e.target.value)}
+                  />
+                )}
+              </Field>
+              <Field
+                label="Airport"
+                hint={
+                  !form.country && !form.airportCode
+                    ? 'Choose a country first. Only for outlets inside an airport'
+                    : airportsBusy
+                      ? 'Looking for airports…'
+                      : airportOptions.length === 0
+                        ? 'No airport found for this country'
+                        : cityText && airports.some(inCity)
+                          ? 'Airports in this city are listed first. Only for outlets inside an airport'
+                          : 'Search by code, name or city. Only for outlets inside an airport'
+                }
+                error={errors.airportCode}
+              >
+                {({ id, describedBy, invalid }) => (
+                  <Combobox
+                    id={id}
                     value={form.airportCode}
-                    onChange={(e) => set('airportCode', e.target.value.toUpperCase())}
+                    options={airportOptions}
+                    disabled={!form.country && !form.airportCode}
+                    placeholder={airportsBusy ? 'Looking for airports…' : 'Not at an airport'}
+                    searchPlaceholder="Search airport code, name or city"
+                    emptyText="No airport matches"
+                    clearLabel="Not at an airport"
+                    invalid={invalid}
+                    describedBy={describedBy}
+                    onChange={(code) => {
+                      const chosen = airports.find((a) => a.iata === code);
+                      setForm((f) => ({
+                        ...f,
+                        airportCode: code,
+                        city: f.city.trim() ? f.city : (chosen?.city ?? f.city),
+                      }));
+                    }}
                   />
                 )}
               </Field>
@@ -563,135 +680,135 @@ function PlaceDrawer({
                   />
                 )}
               </Field>
-            </div>
-            {isHotel ? (
-              <Field label="Price tier" error={errors.priceTier}>
-                {({ id }) => (
-                  <Select
-                    value={form.priceTier || 'none'}
-                    onValueChange={(v) => set('priceTier', v === 'none' ? '' : v)}
-                  >
-                    <SelectTrigger id={id}>
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="none">Not set</SelectItem>
-                      {PRICE_TIERS.map((t) => (
-                        <SelectItem key={t} value={t}>
-                          {TIER_LABEL[t]}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                )}
-              </Field>
-            ) : (
-              <Field label={form.kind === 'cafe' ? 'Cuisine' : 'Category'} error={errors.category}>
+            </Section>
+            <Section icon={Compass} title="Local Guru" hint="Your team’s first-hand advice">
+              <Field
+                label={
+                  <span className="inline-flex items-center gap-1.5">
+                    <Check className="size-4 text-success" /> What to eat
+                  </span>
+                }
+                hint="Dishes and drinks worth trying. Up to 1,500 characters"
+                error={errors.whatToEat}
+              >
                 {({ id, describedBy, invalid }) => (
-                  <Input
+                  <Textarea
                     id={id}
                     aria-describedby={describedBy}
                     aria-invalid={invalid}
-                    maxLength={80}
-                    value={form.category}
-                    onChange={(e) => set('category', e.target.value)}
+                    rows={4}
+                    maxLength={1500}
+                    className="border-success/40 bg-success/5"
+                    value={form.whatToEat}
+                    onChange={(e) => set('whatToEat', e.target.value)}
                   />
                 )}
               </Field>
-            )}
-            <div className="grid grid-cols-2 gap-4">
-              <Field label="Average spend (₹)" hint="Per person" error={errors.averageSpendInr}>
+              <Field
+                label={
+                  <span className="inline-flex items-center gap-1.5">
+                    <Ban className="size-4 text-destructive" /> What not to eat
+                  </span>
+                }
+                hint="Dishes to skip, or food to avoid here. Up to 1,500 characters"
+                error={errors.whatNotToEat}
+              >
                 {({ id, describedBy, invalid }) => (
-                  <Input
+                  <Textarea
                     id={id}
                     aria-describedby={describedBy}
                     aria-invalid={invalid}
-                    inputMode="numeric"
-                    pattern="[0-9]*"
-                    value={form.averageSpendInr}
-                    onChange={(e) => set('averageSpendInr', e.target.value.replace(/\D/g, ''))}
+                    rows={4}
+                    maxLength={1500}
+                    className="border-destructive/30 bg-destructive/5"
+                    value={form.whatNotToEat}
+                    onChange={(e) => set('whatNotToEat', e.target.value)}
                   />
                 )}
               </Field>
-              <Field label="Signature item" hint="Dish or product" error={errors.signatureItem}>
+              <Field label="Local Guru insight" hint="Up to 500 characters" error={errors.insight}>
                 {({ id, describedBy, invalid }) => (
-                  <Input
+                  <Textarea
                     id={id}
                     aria-describedby={describedBy}
                     aria-invalid={invalid}
-                    maxLength={120}
-                    value={form.signatureItem}
-                    onChange={(e) => set('signatureItem', e.target.value)}
+                    maxLength={500}
+                    value={form.insight}
+                    onChange={(e) => set('insight', e.target.value)}
                   />
                 )}
               </Field>
-            </div>
-            <Field label="Opening hours" hint="As checked by your team" error={errors.hoursNote}>
-              {({ id, describedBy, invalid }) => (
-                <Input
-                  id={id}
-                  aria-describedby={describedBy}
-                  aria-invalid={invalid}
-                  maxLength={120}
-                  value={form.hoursNote}
-                  onChange={(e) => set('hoursNote', e.target.value)}
-                />
-              )}
-            </Field>
-            <Field label="Local Guru insight" hint="Up to 500 characters" error={errors.insight}>
-              {({ id, describedBy, invalid }) => (
-                <Textarea
-                  id={id}
-                  aria-describedby={describedBy}
-                  aria-invalid={invalid}
-                  maxLength={500}
-                  value={form.insight}
-                  onChange={(e) => set('insight', e.target.value)}
-                />
-              )}
-            </Field>
-            <div className="grid grid-cols-2 gap-4">
-              <Field label="Last verified on" error={errors.verifiedOn}>
-                {({ id, describedBy, invalid }) => (
-                  <Input
-                    id={id}
-                    aria-describedby={describedBy}
-                    aria-invalid={invalid}
-                    type="date"
-                    value={form.verifiedOn}
-                    onChange={(e) => set('verifiedOn', e.target.value)}
-                  />
-                )}
-              </Field>
+            </Section>
+            <Section
+              icon={ImagePlus}
+              title="Photos"
+              hint="A good cover photo makes the place stand out"
+            >
+              <PlacePhotos
+                placeId={place?.id ?? null}
+                images={images}
+                onImages={setImages}
+                pending={pending}
+                onPending={setPending}
+              />
+            </Section>
+            <Section
+              icon={BadgeCheck}
+              title="Checked and published"
+              hint="Only published places reach the app"
+            >
+              <div className="max-w-48">
+                <Field label="Last verified on" error={errors.verifiedOn}>
+                  {({ id, describedBy, invalid }) => (
+                    <Input
+                      id={id}
+                      aria-describedby={describedBy}
+                      aria-invalid={invalid}
+                      type="date"
+                      value={form.verifiedOn}
+                      onChange={(e) => set('verifiedOn', e.target.value)}
+                    />
+                  )}
+                </Field>
+              </div>
               <Field label="Status" error={errors.status}>
-                {({ id }) => (
-                  <Select
+                {() => (
+                  <StatusPicker
                     value={form.status}
-                    onValueChange={(v) => set('status', v as PlaceStatus)}
-                  >
-                    <SelectTrigger id={id}>
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {PLACE_STATUSES.map((s) => (
-                        <SelectItem key={s} value={s}>
-                          {STATUS_LABEL[s]}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                    statuses={PLACE_STATUSES}
+                    onChange={(v) => set('status', v)}
+                  />
                 )}
               </Field>
-            </div>
+            </Section>
           </div>
-          <SheetFooter>
-            <Button type="button" variant="outline" onClick={onClose}>
-              Cancel
-            </Button>
-            <Button type="submit" variant="gradient" disabled={busy}>
-              {busy && <LoaderCircle className="animate-spin" />}
-              {busy ? 'Saving…' : place ? 'Save changes' : 'Add place'}
-            </Button>
+          <SheetFooter className="items-center justify-between">
+            <p className="hidden text-xs text-muted-foreground sm:block">
+              {form.status === 'published'
+                ? 'Will be shown to travellers'
+                : form.status === 'draft'
+                  ? 'Saved as a draft: private'
+                  : 'Saved as archived'}
+            </p>
+            <div className="flex flex-1 justify-end gap-2 sm:flex-none">
+              <Button type="button" variant="outline" onClick={onClose}>
+                Cancel
+              </Button>
+              {!place && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={busy}
+                  onClick={() => void save(true)}
+                >
+                  <Plus /> Add another
+                </Button>
+              )}
+              <Button type="submit" variant="gradient" disabled={busy}>
+                {busy && <LoaderCircle className="animate-spin" />}
+                {busy ? 'Saving…' : place ? 'Save changes' : 'Save'}
+              </Button>
+            </div>
           </SheetFooter>
         </form>
       </SheetContent>

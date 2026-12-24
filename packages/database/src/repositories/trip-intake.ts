@@ -266,3 +266,82 @@ export async function getLegForJob(jobId: string) {
   const leg = booking?.legs.find((l) => l.jobId && String(l.jobId) === jobId);
   return booking && leg ? { booking, leg } : null;
 }
+
+export interface LegOnDate {
+  bookingId: string;
+  tripKind: 'domestic' | 'international';
+  consent: boolean;
+  journeyLeg: 'ONWARD' | 'RETURN';
+  airlineCode: string;
+  airlineName?: string;
+  route: string;
+  /** First flight of the leg. */
+  first: {
+    flightNumber: string;
+    from: string;
+    fromTerminal?: string;
+    to: string;
+    departs: string;
+  };
+  job?: {
+    _id: Types.ObjectId;
+    status: 'waiting' | 'completed' | 'cancelled';
+    customerName: string;
+    passengerLabel?: string;
+    bookingHint: string;
+  };
+}
+
+/**
+ * Ticketed legs whose travel date is `date` (YYYY-MM-DD), earliest departure first. One pass in
+ * the database: match on the indexed date, unwind to the legs, join each leg's check-in job by its
+ * id, and return only plain fields. Sealed traveller details are never read here.
+ */
+export async function listLegsOnDate(
+  date: string,
+  opts: { includeDeclined: boolean; limit: number },
+): Promise<LegOnDate[]> {
+  const rows = await FlightBookingModel.aggregate<LegOnDate>([
+    {
+      $match: {
+        'legs.travelDate': date,
+        ...(opts.includeDeclined ? {} : { 'consent.webCheckin': true }),
+      },
+    },
+    { $unwind: '$legs' },
+    { $match: { 'legs.travelDate': date, 'legs.ticketed': true } },
+    { $addFields: { firstSegment: { $arrayElemAt: ['$legs.segments', 0] } } },
+    { $sort: { 'firstSegment.departs': 1, bookingId: 1 } },
+    { $limit: opts.limit },
+    {
+      $lookup: {
+        from: 'checkin_jobs',
+        localField: 'legs.jobId',
+        foreignField: '_id',
+        pipeline: [{ $project: { status: 1, customerName: 1, passengerLabel: 1, bookingHint: 1 } }],
+        as: 'jobs',
+      },
+    },
+    {
+      $project: {
+        _id: 0,
+        bookingId: 1,
+        tripKind: 1,
+        consent: '$consent.webCheckin',
+        journeyLeg: '$legs.journeyLeg',
+        airlineCode: '$legs.airlineCode',
+        airlineName: '$legs.airlineName',
+        route: '$legs.route',
+        first: {
+          flightNumber: '$firstSegment.flightNumber',
+          from: '$firstSegment.from',
+          fromTerminal: '$firstSegment.fromTerminal',
+          to: '$firstSegment.to',
+          departs: '$firstSegment.departs',
+        },
+        job: { $arrayElemAt: ['$jobs', 0] },
+      },
+    },
+  ]);
+  return rows.filter((r) => r.first.departs);
+}

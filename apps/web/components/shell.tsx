@@ -35,7 +35,7 @@ const ITEMS: Array<{ href: string; label: string; icon: LucideIcon; title: strin
   { href: '/dashboard', label: 'Dashboard', icon: LayoutDashboard, title: 'Dashboard' },
   { href: '/checkins', label: 'Web check-in', icon: PlaneTakeoff, title: 'Web check-in' },
   { href: '/boarding-passes', label: 'Boarding passes', icon: Ticket, title: 'Boarding passes' },
-  { href: '/places', label: 'Hotels, cafés and places', icon: MapPinned, title: 'Places' },
+  { href: '/places', label: 'Cafés, shops and places', icon: MapPinned, title: 'Places' },
   { href: '/packing', label: 'Packing', icon: Luggage, title: 'Packing' },
   {
     href: '/geography',

@@ -111,3 +111,22 @@ export function sniffBoardingPassType(
   if (starts(0xff, 0xd8, 0xff)) return { contentType: 'image/jpeg', extension: '.jpg' };
   return undefined;
 }
+
+/** A place photo is a JPEG, PNG or WebP, judged by its first bytes and not by its name. */
+export function sniffImageType(
+  body: Uint8Array,
+): { contentType: string; extension: string } | undefined {
+  const starts = (...bytes: number[]) => bytes.every((b, i) => body[i] === b);
+  if (starts(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)) {
+    return { contentType: 'image/png', extension: '.png' };
+  }
+  if (starts(0xff, 0xd8, 0xff)) return { contentType: 'image/jpeg', extension: '.jpg' };
+  // WebP is "RIFF", four size bytes, then "WEBP".
+  if (
+    starts(0x52, 0x49, 0x46, 0x46) &&
+    [8, 9, 10, 11].every((i, n) => body[i] === [0x57, 0x45, 0x42, 0x50][n])
+  ) {
+    return { contentType: 'image/webp', extension: '.webp' };
+  }
+  return undefined;
+}

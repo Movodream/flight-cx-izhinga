@@ -21,6 +21,7 @@ export type HealthResponse = z.infer<typeof healthResponseSchema>;
 export * from './auth';
 export * from './content';
 export * from './checkin';
+export * from './checkin-timing';
 export * from './packing-masters';
 export * from './geography';
 export * from './trip-intake';
