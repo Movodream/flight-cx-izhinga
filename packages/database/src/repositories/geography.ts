@@ -6,7 +6,7 @@ import type {
   ElectricalProfile,
   GeoRefs,
 } from '@izhinga/packing-engine';
-import { NotFoundError } from '../errors';
+import { DuplicateError, NotFoundError } from '../errors';
 import {
   GeoAirportCorrectionModel,
   GeoAirportModel,
@@ -190,6 +190,64 @@ export async function airportsInPlace(
     .limit(limit)
     .lean<GeoAirportRecord[]>();
   return overlayCorrections(rows);
+}
+
+/** The cities that have an airport in a country, for the place form's city list. */
+export async function citiesInCountry(country: string): Promise<string[]> {
+  const names = (await GeoAirportModel.distinct('municipality', {
+    country: country.toUpperCase(),
+    iata: /^[A-Z]{3}$/,
+    municipality: { $nin: [null, ''] },
+  })) as string[];
+  return [...new Set(names.map((n) => n.trim()).filter(Boolean))].sort((a, b) =>
+    a.localeCompare(b),
+  );
+}
+
+/**
+ * Lets the team add an airport the open data does not have. It is stored with the dataset name
+ * "team", so it is never mistaken for imported data, and a code that already exists is refused.
+ */
+export async function addAirport(
+  input: {
+    iata: string;
+    name: string;
+    city: string;
+    country: string;
+    latitude: number;
+    longitude: number;
+  },
+  actor: Actor,
+): Promise<AirportView> {
+  if (!(await GeoCountryModel.exists({ code: input.country }))) throw new NotFoundError();
+  let row: GeoAirportRecord;
+  try {
+    row = (
+      await GeoAirportModel.create({
+        iata: input.iata,
+        name: input.name,
+        municipality: input.city,
+        country: input.country,
+        latitude: input.latitude,
+        longitude: input.longitude,
+        kind: 'small_airport',
+        dataset: 'team',
+      })
+    ).toObject() as GeoAirportRecord;
+  } catch (err) {
+    if ((err as { code?: number }).code === 11000) throw new DuplicateError();
+    throw err;
+  }
+  await recordAudit({
+    actorId: actor.actorId,
+    action: 'geo_airport.create',
+    outcome: 'success',
+    requestId: actor.requestId,
+    resourceType: 'geo_airport',
+    resourceId: input.iata,
+    detail: { country: input.country },
+  });
+  return row;
 }
 
 export async function getAirport(iata: string): Promise<AirportView | null> {

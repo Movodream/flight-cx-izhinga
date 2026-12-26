@@ -24,6 +24,8 @@ export {
   listHotelsForDestination,
   listLocalGuruPlaces,
   addPlaceImage,
+  deletePlace,
+  placeFilterOptions,
   removePlaceImage,
   createPlace,
   updatePlace,
@@ -108,6 +110,8 @@ export {
   saveElectrical,
   searchAirports,
   airportsInPlace,
+  citiesInCountry,
+  addAirport,
   airportCountries,
 } from './repositories/geography';
 export type {

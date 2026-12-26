@@ -93,7 +93,8 @@ export function route(
           {
             error: {
               code: 'INVALID_STATE',
-              message: 'This action is not available for the job in its current state.',
+              message:
+                err.reason ?? 'This action is not available for the job in its current state.',
               requestId,
               retryable: false,
             },

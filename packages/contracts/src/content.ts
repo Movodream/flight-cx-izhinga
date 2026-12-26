@@ -3,7 +3,11 @@ import { z } from 'zod';
 export const PLACE_KINDS = ['hotel', 'cafe', 'shop', 'poi', 'lounge'] as const;
 /** What the team adds on the Places screen. Hotels are no longer added by hand. */
 export const LOCAL_GURU_KINDS = ['cafe', 'shop', 'poi', 'lounge'] as const;
-export const PLACE_IMAGE_MAX_BYTES = 5 * 1024 * 1024;
+/**
+ * What the server accepts per photo. Hosting platforms refuse request bodies of about 4.5 MB, so the
+ * admin screen shrinks bigger photos before sending; staff can pick a file of any size.
+ */
+export const PLACE_IMAGE_MAX_BYTES = 4 * 1024 * 1024;
 export const PLACE_IMAGE_MAX_COUNT = 5;
 export const PLACE_STATUSES = ['draft', 'published', 'archived'] as const;
 export const PRICE_TIERS = ['budget', 'balanced', 'premium'] as const;
@@ -60,6 +64,11 @@ export const placeInputSchema = z
     locality: optionalText(80),
     address: optionalText(200),
     airportCode: optionalIata,
+    /** Inside the airport (default) or in the city near it. */
+    inAirport: z.boolean().optional(),
+    /** Optional position, for example copied from a map. Both or neither. */
+    latitude: z.number().min(-90).max(90).optional(),
+    longitude: z.number().min(-180).max(180).optional(),
     /** Terminal, floor or zone for airport outlets. */
     zone: optionalText(80),
     priceTier: z.enum(PRICE_TIERS).optional(),
@@ -68,7 +77,8 @@ export const placeInputSchema = z
     averageSpendInr: z.number().int().min(0).max(100000).optional(),
     signatureItem: optionalText(120),
     hoursNote: optionalText(120),
-    insight: optionalText(500),
+    description: optionalText(1000),
+    insight: optionalText(1500),
     whatToEat: optionalText(1500),
     whatNotToEat: optionalText(1500),
     verifiedOn: z.iso.date().optional(),
@@ -77,6 +87,14 @@ export const placeInputSchema = z
   .refine((v) => v.kind === 'hotel' || v.priceTier === undefined, {
     path: ['priceTier'],
     message: 'Price tier applies to hotels only',
+  })
+  .refine((v) => (v.latitude === undefined) === (v.longitude === undefined), {
+    path: ['latitude'],
+    message: 'Enter both latitude and longitude, or leave both empty',
+  })
+  .refine((v) => v.kind === 'hotel' || Boolean(v.airportCode), {
+    path: ['airportCode'],
+    message: 'Choose the airport this place belongs to',
   });
 
 export const placeUpdateSchema = placeInputSchema.safeExtend({
@@ -100,9 +118,20 @@ const objectId = z.string().regex(/^[a-f0-9]{24}$/);
 export const placeListQuerySchema = z.object({
   kind: z.enum(PLACE_KINDS).optional(),
   status: z.enum(PLACE_STATUSES).optional(),
+  airportCode: z
+    .string()
+    .trim()
+    .regex(/^[A-Za-z]{3}$/)
+    .transform((v) => v.toUpperCase())
+    .optional(),
+  city: z.string().trim().min(1).max(80).optional(),
+  /** yes: has a verified date. no: not verified yet. */
+  verified: z.enum(['yes', 'no']).optional(),
+  photos: z.enum(['with', 'without']).optional(),
   q: z.string().trim().max(80).optional(),
-  limit: z.coerce.number().int().min(1).max(50).default(25),
-  cursor: objectId.optional(),
+  /** 1-based page number. Capped so a request cannot ask the database to skip without end. */
+  page: z.coerce.number().int().min(1).max(1000).default(1),
+  limit: z.coerce.number().int().min(1).max(100).default(25),
 });
 
 export const packingListQuerySchema = z.object({
@@ -130,12 +159,16 @@ export interface PlaceDto {
   locality?: string;
   address?: string;
   airportCode?: string;
+  inAirport?: boolean;
+  latitude?: number;
+  longitude?: number;
   zone?: string;
   priceTier?: PriceTier;
   category?: string;
   averageSpendInr?: number;
   signatureItem?: string;
   hoursNote?: string;
+  description?: string;
   insight?: string;
   whatToEat?: string;
   whatNotToEat?: string;
@@ -167,6 +200,15 @@ export interface AuditEntryDto {
 export interface Page<T> {
   items: T[];
   nextCursor: string | null;
+}
+
+/** One page of a list, with the total so the screen can show page numbers. */
+export interface PagedResult<T> {
+  items: T[];
+  page: number;
+  limit: number;
+  total: number;
+  totalPages: number;
 }
 
 export interface OverviewDto {

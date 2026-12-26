@@ -16,12 +16,18 @@ export interface PlaceRecord {
   locality?: string;
   address?: string;
   airportCode?: string;
+  /** False for an outlet in the city near the airport. Absent (older records) means inside. */
+  inAirport?: boolean;
+  /** The place's position, when the team has it. Both or neither. */
+  latitude?: number;
+  longitude?: number;
   zone?: string;
   priceTier?: 'budget' | 'balanced' | 'premium';
   category?: string;
   averageSpendInr?: number;
   signatureItem?: string;
   hoursNote?: string;
+  description?: string;
   insight?: string;
   whatToEat?: string;
   whatNotToEat?: string;
@@ -44,12 +50,16 @@ const schema = new Schema(
     locality: String,
     address: String,
     airportCode: String,
+    inAirport: Boolean,
+    latitude: Number,
+    longitude: Number,
     zone: String,
     priceTier: { type: String, enum: ['budget', 'balanced', 'premium'] },
     category: String,
     averageSpendInr: Number,
     signatureItem: String,
     hoursNote: String,
+    description: String,
     insight: String,
     whatToEat: String,
     whatNotToEat: String,
@@ -77,6 +87,9 @@ schema.index({ dedupeKey: 1 }, { unique: true });
 schema.index({ kind: 1, status: 1, _id: -1 });
 schema.index({ city: 1 });
 schema.index({ airportCode: 1, kind: 1, status: 1 });
+// The admin list: newest first, narrowed by airport or by status alone.
+schema.index({ airportCode: 1, _id: -1 });
+schema.index({ status: 1, _id: -1 });
 
 export const PlaceModel = (mongoose.models.Place ??
   mongoose.model('Place', schema)) as Model<PlaceRecord>;

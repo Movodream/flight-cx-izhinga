@@ -27,7 +27,11 @@ export const POST = route(async (ctx) => {
   }
   const declared = Number(ctx.req.headers.get('content-length') ?? 0);
   if (declared > PLACE_IMAGE_MAX_BYTES + 64 * 1024) {
-    throw new ApiError(413, 'BODY_TOO_LARGE', 'That photo is too large. The limit is 5 MB.');
+    throw new ApiError(
+      413,
+      'BODY_TOO_LARGE',
+      'That photo is too large to send. Try a smaller copy.',
+    );
   }
   const form = await ctx.req.formData().catch(() => null);
   const file = form?.get('file');
@@ -35,7 +39,11 @@ export const POST = route(async (ctx) => {
     throw new ApiError(400, 'INVALID_REQUEST', 'Choose a photo to upload.');
   }
   if (file.size > PLACE_IMAGE_MAX_BYTES) {
-    throw new ApiError(413, 'BODY_TOO_LARGE', 'That photo is too large. The limit is 5 MB.');
+    throw new ApiError(
+      413,
+      'BODY_TOO_LARGE',
+      'That photo is too large to send. Try a smaller copy.',
+    );
   }
   const body = Buffer.from(await file.arrayBuffer());
   const kind = sniffImageType(body);

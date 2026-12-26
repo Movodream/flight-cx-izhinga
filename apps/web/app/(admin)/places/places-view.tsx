@@ -11,16 +11,18 @@ import {
   LoaderCircle,
   MapPin,
   MapPinned,
+  Plane,
   Plus,
   Search,
   Tag,
+  X,
   type LucideIcon,
 } from 'lucide-react';
 import {
   LOCAL_GURU_KINDS,
   PLACE_KINDS,
   PLACE_STATUSES,
-  type Page,
+  type PagedResult,
   type PlaceDto,
   type PlaceImageDto,
   type PlaceKind,
@@ -33,6 +35,7 @@ import { EmptyState } from '@/components/empty-state';
 import { Combobox, type ComboOption } from '@/components/combobox';
 import { Field } from '@/components/field';
 import { PageHeader } from '@/components/page-header';
+import { Pagination } from '@/components/pagination';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -56,8 +59,11 @@ import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
 import { apiFetch, ClientApiError } from '@/lib/client';
 import { cn } from '@/lib/utils';
-import { PlaceCard, PlaceCardSkeleton, KIND_ICON, KIND_TINT } from './place-card';
-import { KindPicker, StatusPicker } from './place-pickers';
+import { PlaceDeleteDialog, PlaceViewDialog } from './place-dialogs';
+import { KIND_ICON, KIND_TINT } from './place-meta';
+import { PlaceTable } from './place-table';
+import { AddAirportDialog } from './airport-dialog';
+import { KindPicker } from './place-pickers';
 import { PlacePhotos, uploadPlacePhoto } from './place-photos';
 import { KIND_LABEL, KIND_LABEL_PLURAL, STATUS_LABEL } from '@/lib/labels';
 
@@ -69,17 +75,20 @@ type Form = {
   locality: string;
   address: string;
   airportCode: string;
+  inAirport: boolean;
+  latitude: string;
+  longitude: string;
   zone: string;
   priceTier: string;
   category: string;
   averageSpendInr: string;
   signatureItem: string;
   hoursNote: string;
+  description: string;
   insight: string;
   whatToEat: string;
   whatNotToEat: string;
   verifiedOn: string;
-  status: PlaceStatus;
 };
 
 const blank = (kind: PlaceKind): Form => ({
@@ -90,17 +99,20 @@ const blank = (kind: PlaceKind): Form => ({
   locality: '',
   address: '',
   airportCode: '',
+  inAirport: true,
+  latitude: '',
+  longitude: '',
   zone: '',
   priceTier: '',
   category: '',
   averageSpendInr: '',
   signatureItem: '',
   hoursNote: '',
+  description: '',
   insight: '',
   whatToEat: '',
   whatNotToEat: '',
   verifiedOn: '',
-  status: 'draft',
 });
 
 const fromDto = (p: PlaceDto): Form => ({
@@ -111,17 +123,20 @@ const fromDto = (p: PlaceDto): Form => ({
   locality: p.locality ?? '',
   address: p.address ?? '',
   airportCode: p.airportCode ?? '',
+  inAirport: p.inAirport !== false,
+  latitude: p.latitude === undefined ? '' : String(p.latitude),
+  longitude: p.longitude === undefined ? '' : String(p.longitude),
   zone: p.zone ?? '',
   priceTier: p.priceTier ?? '',
   category: p.category ?? '',
   averageSpendInr: p.averageSpendInr === undefined ? '' : String(p.averageSpendInr),
   signatureItem: p.signatureItem ?? '',
   hoursNote: p.hoursNote ?? '',
+  description: p.description ?? '',
   insight: p.insight ?? '',
   whatToEat: p.whatToEat ?? '',
   whatNotToEat: p.whatNotToEat ?? '',
   verifiedOn: p.verifiedOn ?? '',
-  status: p.status,
 });
 
 /** Empty fields are sent as empty strings, which the API treats as "not provided". */
@@ -134,18 +149,38 @@ function toPayload(f: Form) {
     locality: f.locality.trim(),
     address: f.address.trim(),
     airportCode: f.airportCode.trim(),
+    inAirport: f.inAirport,
+    // Whatever was typed is sent, so half a position is reported instead of silently dropped.
+    ...(f.latitude.trim() ? { latitude: Number(f.latitude) } : {}),
+    ...(f.longitude.trim() ? { longitude: Number(f.longitude) } : {}),
     zone: f.zone.trim(),
     ...(f.kind === 'hotel' && f.priceTier ? { priceTier: f.priceTier } : {}),
     category: f.category.trim(),
     ...(f.averageSpendInr.trim() ? { averageSpendInr: Number(f.averageSpendInr) } : {}),
     signatureItem: f.signatureItem.trim(),
     hoursNote: f.hoursNote.trim(),
+    description: f.description.trim(),
     insight: f.insight.trim(),
     whatToEat: f.whatToEat.trim(),
     whatNotToEat: f.whatNotToEat.trim(),
     ...(f.verifiedOn ? { verifiedOn: f.verifiedOn } : {}),
-    status: f.status,
+    // Saving always publishes: there is no draft step.
+    status: 'published' as const,
   };
+}
+
+const LAST_KEY = 'places.lastAirport';
+type LastAirport = { country: string; airportCode: string; city: string };
+
+function readLast(): LastAirport | null {
+  try {
+    const v = JSON.parse(localStorage.getItem(LAST_KEY) ?? 'null') as Partial<LastAirport> | null;
+    return v && v.country && v.airportCode
+      ? { country: v.country, airportCode: v.airportCode, city: v.city ?? '' }
+      : null;
+  } catch {
+    return null;
+  }
 }
 
 function Section({
@@ -175,6 +210,32 @@ function Section({
   );
 }
 
+function FilterSelect({
+  label,
+  value,
+  onChange,
+  all,
+  children,
+}: {
+  label: string;
+  value: string;
+  onChange: (v: string) => void;
+  all: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <Select value={value} onValueChange={onChange}>
+      <SelectTrigger aria-label={label} className={cn('w-48', value !== 'all' && 'border-primary')}>
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent>
+        <SelectItem value="all">{all}</SelectItem>
+        {children}
+      </SelectContent>
+    </Select>
+  );
+}
+
 type AirportChoice = { iata: string; name: string; city?: string; size?: string };
 
 export function PlacesView() {
@@ -183,13 +244,25 @@ export function PlacesView() {
 
   const [kind, setKind] = useState<PlaceKind | 'all'>(initialKind);
   const [status, setStatus] = useState<PlaceStatus | 'all'>('all');
+  const [airport, setAirport] = useState('all');
+  const [city, setCity] = useState('all');
+  const [verified, setVerified] = useState<'all' | 'yes' | 'no'>('all');
+  const [photos, setPhotos] = useState<'all' | 'with' | 'without'>('all');
+  const [options, setOptions] = useState<{ airports: string[]; cities: string[] }>({
+    airports: [],
+    cities: [],
+  });
   const [search, setSearch] = useState('');
   const [q, setQ] = useState('');
   const [items, setItems] = useState<PlaceDto[]>([]);
-  const [cursor, setCursor] = useState<string | null>(null);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(25);
+  const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState<{ place: PlaceDto | null } | null>(null);
+  const [viewing, setViewing] = useState<PlaceDto | null>(null);
+  const [deleting, setDeleting] = useState<PlaceDto | null>(null);
   const latest = useRef(0);
 
   useEffect(() => {
@@ -197,45 +270,85 @@ export function PlacesView() {
     return () => clearTimeout(t);
   }, [search]);
 
-  const load = useCallback(
-    async (after?: string | null) => {
-      const ticket = ++latest.current;
-      setLoading(true);
-      setError(null);
-      try {
-        const qs = new URLSearchParams({ limit: '25' });
-        if (kind !== 'all') qs.set('kind', kind);
-        if (status !== 'all') qs.set('status', status);
-        if (q) qs.set('q', q);
-        if (after) qs.set('cursor', after);
-        const page = await apiFetch<Page<PlaceDto>>(`/api/v1/admin/places?${qs}`);
-        if (ticket !== latest.current) return;
-        setItems((prev) => (after ? [...prev, ...page.items] : page.items));
-        setCursor(page.nextCursor);
-      } catch (e) {
-        if (ticket === latest.current) {
-          setError(e instanceof Error ? e.message : 'Could not load places.');
-        }
-      } finally {
-        if (ticket === latest.current) setLoading(false);
+  const load = useCallback(async () => {
+    const ticket = ++latest.current;
+    setLoading(true);
+    setError(null);
+    try {
+      const qs = new URLSearchParams({ limit: String(pageSize), page: String(page) });
+      if (kind !== 'all') qs.set('kind', kind);
+      if (status !== 'all') qs.set('status', status);
+      if (airport !== 'all') qs.set('airportCode', airport);
+      if (city !== 'all') qs.set('city', city);
+      if (verified !== 'all') qs.set('verified', verified);
+      if (photos !== 'all') qs.set('photos', photos);
+      if (q) qs.set('q', q);
+      const res = await apiFetch<PagedResult<PlaceDto>>(`/api/v1/admin/places?${qs}`);
+      if (ticket !== latest.current) return;
+      // The last row of the last page was removed: go back to the new last page.
+      if (res.items.length === 0 && res.total > 0 && page > res.totalPages) {
+        setPage(res.totalPages);
+        return;
       }
-    },
-    [kind, status, q],
-  );
+      setItems(res.items);
+      setTotal(res.total);
+    } catch (e) {
+      if (ticket === latest.current) {
+        setError(e instanceof Error ? e.message : 'Could not load places.');
+      }
+    } finally {
+      if (ticket === latest.current) setLoading(false);
+    }
+  }, [kind, status, airport, city, verified, photos, q, page, pageSize]);
 
+  // A new filter or page size starts again at page 1, without a wasted request for the old page.
+  const filterKey = [kind, status, airport, city, verified, photos, q, pageSize].join('|');
+  const lastFilterKey = useRef(filterKey);
   useEffect(() => {
+    if (filterKey !== lastFilterKey.current) {
+      lastFilterKey.current = filterKey;
+      if (page !== 1) {
+        setPage(1);
+        return;
+      }
+    }
     void load();
-  }, [load]);
+  }, [load, filterKey, page]);
+
+  // The airports and cities that have places. Read again after a change, so new ones appear.
+  const loadOptions = useCallback(() => {
+    apiFetch<{ airports: string[]; cities: string[] }>('/api/v1/admin/places/filters')
+      .then(setOptions)
+      .catch(() => undefined);
+  }, []);
+  useEffect(() => {
+    loadOptions();
+  }, [loadOptions]);
 
   const closeDrawer = useCallback(() => setEditing(null), []);
-  const filtered = kind !== 'all' || status !== 'all' || q !== '';
-  const firstLoad = loading && items.length === 0;
+  const filtered =
+    kind !== 'all' ||
+    status !== 'all' ||
+    airport !== 'all' ||
+    city !== 'all' ||
+    verified !== 'all' ||
+    photos !== 'all' ||
+    q !== '';
+  const clearFilters = () => {
+    setKind('all');
+    setStatus('all');
+    setAirport('all');
+    setCity('all');
+    setVerified('all');
+    setPhotos('all');
+    setSearch('');
+  };
 
   return (
     <div className="flex flex-col gap-4">
       <PageHeader
         title="Cafés, shops and places"
-        description="Add what your team has checked in person. Travellers only see entries marked as published."
+        description="Choose an airport, then add what your team has checked in person. Saved places show in the app straight away."
         action={
           <Button variant="gradient" onClick={() => setEditing({ place: null })}>
             <Plus /> Add a place
@@ -287,6 +400,46 @@ export function PlacesView() {
         </div>
       </div>
 
+      <div className="flex flex-wrap items-center gap-3" role="group" aria-label="More filters">
+        <FilterSelect label="Airport" value={airport} onChange={setAirport} all="All airports">
+          {options.airports.map((a) => (
+            <SelectItem key={a} value={a}>
+              {a}
+            </SelectItem>
+          ))}
+        </FilterSelect>
+        <FilterSelect label="City" value={city} onChange={setCity} all="All cities">
+          {options.cities.map((c) => (
+            <SelectItem key={c} value={c}>
+              {c}
+            </SelectItem>
+          ))}
+        </FilterSelect>
+        <FilterSelect
+          label="Verified"
+          value={verified}
+          onChange={(v) => setVerified(v as 'all' | 'yes' | 'no')}
+          all="Verified or not"
+        >
+          <SelectItem value="yes">Verified</SelectItem>
+          <SelectItem value="no">Not verified yet</SelectItem>
+        </FilterSelect>
+        <FilterSelect
+          label="Photos"
+          value={photos}
+          onChange={(v) => setPhotos(v as 'all' | 'with' | 'without')}
+          all="Any photos"
+        >
+          <SelectItem value="with">With photos</SelectItem>
+          <SelectItem value="without">No photos yet</SelectItem>
+        </FilterSelect>
+        {filtered && (
+          <Button variant="ghost" size="sm" onClick={clearFilters}>
+            <X /> Clear filters
+          </Button>
+        )}
+      </div>
+
       {error && (
         <Alert variant="destructive">
           <CircleAlert />
@@ -314,28 +467,58 @@ export function PlacesView() {
                   </Button>
                 }
               >
-                Add a café, shop, place of interest or lounge your team has checked. Keep it as a
-                draft until the details are verified.
+                Choose an airport, then add the cafés, shops, places and lounges your team has
+                checked.
               </EmptyState>
             )}
           </Card>
         ) : (
-          <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-            {firstLoad
-              ? Array.from({ length: 6 }, (_, i) => <PlaceCardSkeleton key={i} />)
-              : items.map((p) => (
-                  <PlaceCard key={p.id} place={p} onEdit={() => setEditing({ place: p })} />
-                ))}
-          </ul>
+          <PlaceTable
+            items={items}
+            loading={loading}
+            onView={setViewing}
+            onEdit={(p) => setEditing({ place: p })}
+            onDelete={setDeleting}
+          />
         )}
       </div>
 
-      {cursor && (
-        <div className="flex justify-center">
-          <Button variant="outline" disabled={loading} onClick={() => load(cursor)}>
-            {loading ? 'Loading…' : 'Load more'}
-          </Button>
-        </div>
+      {total > 0 && (
+        <Pagination
+          page={page}
+          pageSize={pageSize}
+          total={total}
+          loading={loading}
+          onPage={(p) => {
+            setPage(p);
+            document.getElementById('places-results')?.scrollIntoView({ block: 'start' });
+          }}
+          onPageSize={setPageSize}
+        />
+      )}
+
+      {viewing && (
+        <PlaceViewDialog
+          place={viewing}
+          onClose={() => setViewing(null)}
+          onEdit={() => {
+            setEditing({ place: viewing });
+            setViewing(null);
+          }}
+        />
+      )}
+
+      {deleting && (
+        <PlaceDeleteDialog
+          place={deleting}
+          onClose={() => setDeleting(null)}
+          onDeleted={() => {
+            toast.success(`Deleted ${deleting.name}`);
+            setDeleting(null);
+            void load();
+            loadOptions();
+          }}
+        />
       )}
 
       {editing && (
@@ -347,10 +530,12 @@ export function PlacesView() {
             setEditing(null);
             toast.success(isNew ? `Added ${name}` : `Saved changes to ${name}`);
             void load();
+            loadOptions();
           }}
           onAddedAnother={(name) => {
             toast.success(`Added ${name}. Add the next one.`);
             void load();
+            loadOptions();
           }}
         />
       )}
@@ -371,7 +556,12 @@ function PlaceDrawer({
   onSaved: (name: string, isNew: boolean) => void;
   onAddedAnother: (name: string) => void;
 }) {
-  const [form, setForm] = useState<Form>(place ? fromDto(place) : blank(defaultKind));
+  const [form, setForm] = useState<Form>(() => {
+    if (place) return fromDto(place);
+    // A new place starts under the airport the team used last, so a batch needs no re-picking.
+    const last = readLast();
+    return last ? { ...blank(defaultKind), ...last } : blank(defaultKind);
+  });
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -394,17 +584,37 @@ function PlaceDrawer({
       .catch(() => undefined);
   }, []);
 
-  // The airports of the chosen country. The city only decides which come first, so typing a city
-  // never reloads the list.
+  const [cities, setCities] = useState<string[]>([]);
+  const [citiesBusy, setCitiesBusy] = useState(false);
+  const [addingAirport, setAddingAirport] = useState(false);
+
+  // The cities of the chosen country that have an airport.
   useEffect(() => {
     if (!form.country) {
+      setCities([]);
+      return;
+    }
+    let live = true;
+    setCitiesBusy(true);
+    apiFetch<{ cities: string[] }>(`/api/v1/admin/geography/cities?country=${form.country}`)
+      .then((r) => live && setCities(r.cities))
+      .catch(() => live && setCities([]))
+      .finally(() => live && setCitiesBusy(false));
+    return () => {
+      live = false;
+    };
+  }, [form.country]);
+
+  // Only the airports of the chosen city.
+  useEffect(() => {
+    if (!form.country || !form.city.trim()) {
       setAirports([]);
       return;
     }
     let live = true;
     setAirportsBusy(true);
     apiFetch<{ airports: AirportChoice[] }>(
-      `/api/v1/admin/geography/airports-in?country=${form.country}`,
+      `/api/v1/admin/geography/airports-in?country=${form.country}&city=${encodeURIComponent(form.city.trim())}`,
     )
       .then((r) => live && setAirports(r.airports))
       .catch(() => live && setAirports([]))
@@ -412,11 +622,15 @@ function PlaceDrawer({
     return () => {
       live = false;
     };
-  }, [form.country]);
+  }, [form.country, form.city]);
 
   function changeCountry(code: string) {
-    // A different country has different airports, so a chosen airport no longer applies.
-    setForm((f) => ({ ...f, country: code, airportCode: code === f.country ? f.airportCode : '' }));
+    // A different country has different cities and airports, so both choices start again.
+    setForm((f) => (code === f.country ? f : { ...f, country: code, city: '', airportCode: '' }));
+  }
+
+  function changeCity(city: string) {
+    setForm((f) => (city === f.city ? f : { ...f, city, airportCode: '' }));
   }
 
   async function save(addAnother: boolean) {
@@ -454,6 +668,14 @@ function PlaceDrawer({
           `${payload.name} was saved, but ${failed} photo${failed === 1 ? '' : 's'} could not be uploaded. Open the place to add ${failed === 1 ? 'it' : 'them'} again.`,
         );
       }
+      try {
+        localStorage.setItem(
+          LAST_KEY,
+          JSON.stringify({ country: form.country, airportCode: form.airportCode, city: form.city }),
+        );
+      } catch {
+        /* private mode: the next place just starts empty */
+      }
       if (addAnother && !place) {
         onAddedAnother(payload.name);
         // The next outlet is usually in the same place, so the location and status are kept.
@@ -463,7 +685,7 @@ function PlaceDrawer({
           city: f.city,
           locality: f.locality,
           airportCode: f.airportCode,
-          status: f.status,
+          inAirport: f.inAirport,
           verifiedOn: f.verifiedOn,
         }));
         setPending([]);
@@ -488,25 +710,22 @@ function PlaceDrawer({
     void save(false);
   }
 
-  // Airports in the typed city come first; the saved one stays selectable if it is not in the list.
-  const cityText = form.city.trim().toLowerCase();
-  const inCity = (a: AirportChoice) =>
-    cityText !== '' &&
-    ((a.city ?? '').toLowerCase().includes(cityText) || a.name.toLowerCase().includes(cityText));
+  const cityOptions: ComboOption[] = [
+    ...(form.city && !cities.includes(form.city) ? [{ value: form.city, label: form.city }] : []),
+    ...cities.map((c) => ({ value: c, label: c })),
+  ];
   const airportOptions: ComboOption[] = [
     ...(form.airportCode && !airports.some((a) => a.iata === form.airportCode)
       ? [{ value: form.airportCode, badge: form.airportCode, label: 'Saved airport' }]
       : []),
-    ...[...airports]
-      .sort((a, b) => Number(inCity(b)) - Number(inCity(a)))
-      .map((a) => ({
-        value: a.iata,
-        badge: a.iata,
-        label: a.name,
-        ...(a.city ? { description: a.city } : {}),
-      })),
+    ...airports.map((a) => ({
+      value: a.iata,
+      badge: a.iata,
+      label: a.name,
+      ...(a.city ? { description: a.city } : {}),
+    })),
   ];
-
+  const isShop = form.kind === 'shop';
   const HeaderIcon = KIND_ICON[form.kind];
   return (
     <Sheet open onOpenChange={(open) => !open && onClose()}>
@@ -524,9 +743,7 @@ function PlaceDrawer({
             <SheetTitle className="truncate">
               {place ? `Edit ${place.name}` : `Add a ${KIND_LABEL[form.kind].toLowerCase()}`}
             </SheetTitle>
-            <SheetDescription>
-              Only published places reach the app. Keep it as a draft until you have checked it.
-            </SheetDescription>
+            <SheetDescription>Saving publishes it to the app straight away.</SheetDescription>
           </div>
         </SheetHeader>
         <form ref={formRef} onSubmit={submit} className="flex min-h-0 flex-1 flex-col">
@@ -541,6 +758,145 @@ function PlaceDrawer({
               </Alert>
             )}
 
+            <Section
+              icon={Plane}
+              title="Airport"
+              hint="Choose the airport first. Everything you add here goes under it"
+            >
+              <div className="grid grid-cols-2 gap-4">
+                <Field label="Country" error={errors.country}>
+                  {({ id, describedBy, invalid }) => (
+                    <Combobox
+                      id={id}
+                      value={form.country}
+                      options={countries.map((c) => ({
+                        value: c.code,
+                        label: c.name,
+                        hint: c.code,
+                      }))}
+                      onChange={changeCountry}
+                      placeholder="Choose a country"
+                      searchPlaceholder="Search countries"
+                      emptyText="No country matches"
+                      invalid={invalid}
+                      describedBy={describedBy}
+                    />
+                  )}
+                </Field>
+                <Field
+                  label="City"
+                  hint={
+                    !form.country
+                      ? 'Choose a country first'
+                      : citiesBusy
+                        ? 'Looking for cities…'
+                        : cities.length === 0
+                          ? 'No city with an airport yet. Add an airport below'
+                          : 'Cities that have an airport'
+                  }
+                  error={errors.city}
+                >
+                  {({ id, describedBy, invalid }) => (
+                    <Combobox
+                      id={id}
+                      value={form.city}
+                      options={cityOptions}
+                      disabled={!form.country}
+                      placeholder={citiesBusy ? 'Looking for cities…' : 'Choose a city'}
+                      searchPlaceholder="Search cities"
+                      emptyText="No city matches"
+                      invalid={invalid}
+                      describedBy={describedBy}
+                      onChange={changeCity}
+                    />
+                  )}
+                </Field>
+              </div>
+              <Field
+                label="Airport"
+                hint={
+                  !form.city
+                    ? 'Choose a city first'
+                    : airportsBusy
+                      ? 'Looking for airports…'
+                      : airportOptions.length === 0
+                        ? 'No airport in this city yet'
+                        : 'The airports of this city'
+                }
+                error={errors.airportCode}
+              >
+                {({ id, describedBy, invalid }) => (
+                  <Combobox
+                    id={id}
+                    value={form.airportCode}
+                    options={airportOptions}
+                    disabled={!form.city}
+                    placeholder={airportsBusy ? 'Looking for airports…' : 'Choose an airport'}
+                    searchPlaceholder="Search airport code or name"
+                    emptyText="No airport matches"
+                    invalid={invalid}
+                    describedBy={describedBy}
+                    onChange={(code) => set('airportCode', code)}
+                  />
+                )}
+              </Field>
+              <div>
+                <Button
+                  type="button"
+                  variant="link"
+                  size="sm"
+                  className="h-auto p-0"
+                  disabled={!form.country}
+                  onClick={() => setAddingAirport(true)}
+                >
+                  <Plus /> Airport not in the list? Add it
+                </Button>
+              </div>
+              {addingAirport && (
+                <AddAirportDialog
+                  countries={countries}
+                  country={form.country}
+                  city={form.city}
+                  onClose={() => setAddingAirport(false)}
+                  onAdded={(a, country) => {
+                    const city = a.city ?? form.city;
+                    setAddingAirport(false);
+                    setCities((c) => (city && !c.includes(city) ? [...c, city].sort() : c));
+                    setAirports((list) =>
+                      list.some((x) => x.iata === a.iata) ? list : [...list, a],
+                    );
+                    setForm((f) => ({ ...f, country, city, airportCode: a.iata }));
+                    toast.success(`Added ${a.iata}. It is selected.`);
+                  }}
+                />
+              )}
+              {form.airportCode && (
+                <div role="group" aria-label="Where it is" className="grid grid-cols-2 gap-2">
+                  {(
+                    [
+                      [true, 'Inside the airport', 'Past security or in the terminal'],
+                      [false, 'In the city, near it', 'Outside the airport'],
+                    ] as const
+                  ).map(([value, label, hint]) => (
+                    <button
+                      key={label}
+                      type="button"
+                      aria-pressed={form.inAirport === value}
+                      onClick={() => set('inAirport', value)}
+                      className={cn(
+                        'rounded-lg border bg-card px-3 py-2 text-left text-sm transition-colors',
+                        form.inAirport === value
+                          ? 'border-primary bg-primary/5 ring-1 ring-primary'
+                          : 'hover:bg-secondary',
+                      )}
+                    >
+                      <span className="block font-medium">{label}</span>
+                      <span className="block text-xs text-muted-foreground">{hint}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </Section>
             <Section
               icon={Tag}
               title="What it is"
@@ -565,59 +921,39 @@ function PlaceDrawer({
                   />
                 )}
               </Field>
+              <Field
+                label="Description"
+                hint="What this place is, in a few lines. Up to 1,000 characters"
+                error={errors.description}
+              >
+                {({ id, describedBy, invalid }) => (
+                  <Textarea
+                    id={id}
+                    aria-describedby={describedBy}
+                    aria-invalid={invalid}
+                    rows={4}
+                    maxLength={1000}
+                    value={form.description}
+                    onChange={(e) => set('description', e.target.value)}
+                  />
+                )}
+              </Field>
             </Section>
-            <Section
-              icon={MapPin}
-              title="Where it is"
-              hint="Choose the country and city to see its airports"
-            >
-              <div className="grid grid-cols-2 gap-4">
-                <Field label="Country" error={errors.country}>
-                  {({ id, describedBy, invalid }) => (
-                    <Combobox
-                      id={id}
-                      value={form.country}
-                      options={countries.map((c) => ({
-                        value: c.code,
-                        label: c.name,
-                        hint: c.code,
-                      }))}
-                      onChange={changeCountry}
-                      placeholder="Choose a country"
-                      searchPlaceholder="Search countries"
-                      emptyText="No country matches"
-                      clearLabel="No country"
-                      invalid={invalid}
-                      describedBy={describedBy}
-                    />
-                  )}
-                </Field>
-                <Field label="City" error={errors.city}>
+            <Section icon={MapPin} title="Where it is" hint="Add the area and the address">
+              <div className="grid grid-cols-1 gap-4">
+                <Field label="Area" hint="Locality or neighbourhood" error={errors.locality}>
                   {({ id, describedBy, invalid }) => (
                     <Input
                       id={id}
                       aria-describedby={describedBy}
                       aria-invalid={invalid}
-                      required
                       maxLength={80}
-                      value={form.city}
-                      onChange={(e) => set('city', e.target.value)}
+                      value={form.locality}
+                      onChange={(e) => set('locality', e.target.value)}
                     />
                   )}
                 </Field>
               </div>
-              <Field label="Area" hint="Locality or neighbourhood" error={errors.locality}>
-                {({ id, describedBy, invalid }) => (
-                  <Input
-                    id={id}
-                    aria-describedby={describedBy}
-                    aria-invalid={invalid}
-                    maxLength={80}
-                    value={form.locality}
-                    onChange={(e) => set('locality', e.target.value)}
-                  />
-                )}
-              </Field>
               <Field label="Address" error={errors.address}>
                 {({ id, describedBy, invalid }) => (
                   <Input
@@ -630,65 +966,64 @@ function PlaceDrawer({
                   />
                 )}
               </Field>
-              <Field
-                label="Airport"
-                hint={
-                  !form.country && !form.airportCode
-                    ? 'Choose a country first. Only for outlets inside an airport'
-                    : airportsBusy
-                      ? 'Looking for airports…'
-                      : airportOptions.length === 0
-                        ? 'No airport found for this country'
-                        : cityText && airports.some(inCity)
-                          ? 'Airports in this city are listed first. Only for outlets inside an airport'
-                          : 'Search by code, name or city. Only for outlets inside an airport'
-                }
-                error={errors.airportCode}
-              >
-                {({ id, describedBy, invalid }) => (
-                  <Combobox
-                    id={id}
-                    value={form.airportCode}
-                    options={airportOptions}
-                    disabled={!form.country && !form.airportCode}
-                    placeholder={airportsBusy ? 'Looking for airports…' : 'Not at an airport'}
-                    searchPlaceholder="Search airport code, name or city"
-                    emptyText="No airport matches"
-                    clearLabel="Not at an airport"
-                    invalid={invalid}
-                    describedBy={describedBy}
-                    onChange={(code) => {
-                      const chosen = airports.find((a) => a.iata === code);
-                      setForm((f) => ({
-                        ...f,
-                        airportCode: code,
-                        city: f.city.trim() ? f.city : (chosen?.city ?? f.city),
-                      }));
-                    }}
-                  />
-                )}
-              </Field>
-              <Field label="Terminal or zone" hint="For example T3, level 2" error={errors.zone}>
-                {({ id, describedBy, invalid }) => (
-                  <Input
-                    id={id}
-                    aria-describedby={describedBy}
-                    aria-invalid={invalid}
-                    maxLength={80}
-                    value={form.zone}
-                    onChange={(e) => set('zone', e.target.value)}
-                  />
-                )}
-              </Field>
+              <div className="grid grid-cols-2 gap-4">
+                <Field
+                  label="Latitude"
+                  hint="Optional. Add when you have it, for example 31.7096"
+                  error={errors.latitude}
+                >
+                  {({ id, describedBy, invalid }) => (
+                    <Input
+                      id={id}
+                      aria-describedby={describedBy}
+                      aria-invalid={invalid}
+                      inputMode="decimal"
+                      value={form.latitude}
+                      onChange={(e) => set('latitude', e.target.value)}
+                    />
+                  )}
+                </Field>
+                <Field label="Longitude" hint="For example 74.7973" error={errors.longitude}>
+                  {({ id, describedBy, invalid }) => (
+                    <Input
+                      id={id}
+                      aria-describedby={describedBy}
+                      aria-invalid={invalid}
+                      inputMode="decimal"
+                      value={form.longitude}
+                      onChange={(e) => set('longitude', e.target.value)}
+                    />
+                  )}
+                </Field>
+              </div>
+              {form.inAirport && (
+                <Field label="Terminal or zone" hint="For example T3, level 2" error={errors.zone}>
+                  {({ id, describedBy, invalid }) => (
+                    <Input
+                      id={id}
+                      aria-describedby={describedBy}
+                      aria-invalid={invalid}
+                      maxLength={80}
+                      value={form.zone}
+                      onChange={(e) => set('zone', e.target.value)}
+                    />
+                  )}
+                </Field>
+              )}
             </Section>
             <Section icon={Compass} title="Local Guru" hint="Your team’s first-hand advice">
               <Field
                 label={
                   <span className="inline-flex items-center gap-1.5">
-                    <Check className="size-4 text-success" /> What to eat
+                    <Check className="size-4 text-success" />{' '}
+                    {isShop ? 'What to buy' : 'What to eat'}
                   </span>
                 }
-                hint="Dishes and drinks worth trying. Up to 1,500 characters"
+                hint={
+                  isShop
+                    ? 'Items worth buying. Up to 1,500 characters'
+                    : 'Dishes and drinks worth trying. Up to 1,500 characters'
+                }
                 error={errors.whatToEat}
               >
                 {({ id, describedBy, invalid }) => (
@@ -707,10 +1042,15 @@ function PlaceDrawer({
               <Field
                 label={
                   <span className="inline-flex items-center gap-1.5">
-                    <Ban className="size-4 text-destructive" /> What not to eat
+                    <Ban className="size-4 text-destructive" />{' '}
+                    {isShop ? 'What not to buy' : 'What not to eat'}
                   </span>
                 }
-                hint="Dishes to skip, or food to avoid here. Up to 1,500 characters"
+                hint={
+                  isShop
+                    ? 'Items to skip. Up to 1,500 characters'
+                    : 'Dishes to skip, or food to avoid here. Up to 1,500 characters'
+                }
                 error={errors.whatNotToEat}
               >
                 {({ id, describedBy, invalid }) => (
@@ -726,13 +1066,18 @@ function PlaceDrawer({
                   />
                 )}
               </Field>
-              <Field label="Local Guru insight" hint="Up to 500 characters" error={errors.insight}>
+              <Field
+                label="Local Guru insight"
+                hint="Up to 1,500 characters"
+                error={errors.insight}
+              >
                 {({ id, describedBy, invalid }) => (
                   <Textarea
                     id={id}
                     aria-describedby={describedBy}
                     aria-invalid={invalid}
-                    maxLength={500}
+                    rows={5}
+                    maxLength={1500}
                     value={form.insight}
                     onChange={(e) => set('insight', e.target.value)}
                   />
@@ -754,8 +1099,8 @@ function PlaceDrawer({
             </Section>
             <Section
               icon={BadgeCheck}
-              title="Checked and published"
-              hint="Only published places reach the app"
+              title="Last verified"
+              hint="When your team last checked this place"
             >
               <div className="max-w-48">
                 <Field label="Last verified on" error={errors.verifiedOn}>
@@ -771,24 +1116,11 @@ function PlaceDrawer({
                   )}
                 </Field>
               </div>
-              <Field label="Status" error={errors.status}>
-                {() => (
-                  <StatusPicker
-                    value={form.status}
-                    statuses={PLACE_STATUSES}
-                    onChange={(v) => set('status', v)}
-                  />
-                )}
-              </Field>
             </Section>
           </div>
           <SheetFooter className="items-center justify-between">
             <p className="hidden text-xs text-muted-foreground sm:block">
-              {form.status === 'published'
-                ? 'Will be shown to travellers'
-                : form.status === 'draft'
-                  ? 'Saved as a draft: private'
-                  : 'Saved as archived'}
+              Shown to travellers as soon as you save
             </p>
             <div className="flex flex-1 justify-end gap-2 sm:flex-none">
               <Button type="button" variant="outline" onClick={onClose}>

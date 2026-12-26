@@ -33,12 +33,15 @@ const PLACE_OPTIONAL_KEYS = [
   'locality',
   'address',
   'airportCode',
+  'latitude',
+  'longitude',
   'zone',
   'priceTier',
   'category',
   'averageSpendInr',
   'signatureItem',
   'hoursNote',
+  'description',
   'insight',
   'whatToEat',
   'whatNotToEat',
@@ -50,24 +53,52 @@ const toDate = (d: string | undefined) => (d ? new Date(`${d}T00:00:00.000Z`) : 
 export async function listPlaces(filter: {
   kind?: PlaceRecord['kind'];
   status?: PlaceRecord['status'];
+  airportCode?: string;
+  city?: string;
+  verified?: 'yes' | 'no';
+  photos?: 'with' | 'without';
   q?: string;
+  page: number;
   limit: number;
-  cursor?: string;
 }) {
-  const query: Record<string, unknown> = { ...cursorFilter(filter.cursor, 'desc') };
+  const query: Record<string, unknown> = {};
   if (filter.kind) query.kind = filter.kind;
   if (filter.status) query.status = filter.status;
+  if (filter.airportCode) query.airportCode = filter.airportCode;
+  if (filter.city) query.city = new RegExp(`^${escapeRegex(filter.city)}$`, 'i');
+  if (filter.verified) query.verifiedOn = { $exists: filter.verified === 'yes' };
+  if (filter.photos) query['images.0'] = { $exists: filter.photos === 'with' };
   if (filter.q) {
     const re = new RegExp(escapeRegex(filter.q), 'i');
     query.$or = [{ name: re }, { city: re }, { locality: re }];
   }
-  const rows = await PlaceModel.find(query)
-    .sort({ _id: -1 })
-    .limit(filter.limit + 1)
-    .lean<PlaceRecord[]>();
-  const hasMore = rows.length > filter.limit;
-  const items = hasMore ? rows.slice(0, filter.limit) : rows;
-  return { items, nextCursor: hasMore ? String(items[items.length - 1]?._id) : null };
+  // The page and the total come from the same filter, in parallel. Newest first, by _id, which
+  // every filter index ends with, so the sort needs no extra step.
+  const [items, total] = await Promise.all([
+    PlaceModel.find(query)
+      .sort({ _id: -1 })
+      .skip((filter.page - 1) * filter.limit)
+      .limit(filter.limit)
+      .lean<PlaceRecord[]>(),
+    PlaceModel.countDocuments(query),
+  ]);
+  return {
+    items,
+    page: filter.page,
+    limit: filter.limit,
+    total,
+    totalPages: Math.max(1, Math.ceil(total / filter.limit)),
+  };
+}
+
+/** The airports and cities that have places, for the filter lists. */
+export async function placeFilterOptions() {
+  const [airports, cities] = await Promise.all([
+    PlaceModel.distinct('airportCode', { airportCode: { $exists: true, $ne: '' } }),
+    PlaceModel.distinct('city'),
+  ]);
+  const sort = (v: unknown[]) => (v as string[]).filter(Boolean).sort((a, b) => a.localeCompare(b));
+  return { airports: sort(airports), cities: sort(cities) };
 }
 
 function applyPlace(doc: InstanceType<typeof PlaceModel>, fields: PlaceFields) {
@@ -80,6 +111,8 @@ function applyPlace(doc: InstanceType<typeof PlaceModel>, fields: PlaceFields) {
     dedupeKey: placeKey(fields),
   });
   for (const key of PLACE_OPTIONAL_KEYS) doc.set(key, fields[key]);
+  // Only an explicit "in the city" is stored; anything else means inside the airport.
+  doc.set('inAirport', fields.inAirport === false ? false : undefined);
 }
 
 export async function createPlace(fields: PlaceFields, actor: Actor): Promise<PlaceRecord> {
@@ -140,6 +173,26 @@ export async function updatePlace(
   }
 }
 
+/** Deletes a place and returns it, so the caller can remove its photo files. */
+export async function deletePlace(id: string, actor: Actor): Promise<PlaceRecord> {
+  return withTransaction(async (session) => {
+    const removed = await PlaceModel.findByIdAndDelete(id, { session }).lean<PlaceRecord>();
+    if (!removed) throw new NotFoundError();
+    await recordAudit(
+      {
+        actorId: actor.actorId,
+        action: 'place.delete',
+        outcome: 'success',
+        requestId: actor.requestId,
+        resourceType: 'place',
+        resourceId: id,
+      },
+      session,
+    );
+    return removed;
+  });
+}
+
 /** Adds a photo to a place. Refuses once the place already has `max` photos. */
 export async function addPlaceImage(
   id: string,
@@ -155,7 +208,11 @@ export async function addPlaceImage(
       { new: true, session },
     ).lean<PlaceRecord>();
     if (!updated) {
-      if (await PlaceModel.exists({ _id: id }).session(session)) throw new InvalidStateError();
+      if (await PlaceModel.exists({ _id: id }).session(session)) {
+        throw new InvalidStateError(
+          `A place can have up to ${max} photos. Remove one to add another.`,
+        );
+      }
       throw new NotFoundError();
     }
     await recordAudit(
@@ -351,8 +408,8 @@ export async function listLocalGuruPlaces(
     .lean<PlaceRecord[]>();
   // Outlets inside the airport first, then the rest of the city; order otherwise unchanged.
   return [
-    ...rows.filter((r) => r.airportCode === code),
-    ...rows.filter((r) => r.airportCode !== code),
+    ...rows.filter((r) => r.airportCode === code && r.inAirport !== false),
+    ...rows.filter((r) => !(r.airportCode === code && r.inAirport !== false)),
   ];
 }
 

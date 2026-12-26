@@ -17,7 +17,8 @@ export class NotFoundError extends Error {
   }
 }
 export class InvalidStateError extends Error {
-  constructor() {
+  /** `reason` is a plain sentence the dashboard may show to the team. */
+  constructor(public readonly reason?: string) {
     super('invalid state');
     this.name = 'InvalidStateError';
   }

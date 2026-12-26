@@ -16,7 +16,7 @@ export const GET = route(async (ctx) => {
   await ensureMongo();
   const page = await listPlaces(query);
   const items = await Promise.all(page.items.map((r) => withImages(toPlaceDto(r), r)));
-  return ok(ctx, { items, nextCursor: page.nextCursor });
+  return ok(ctx, { ...page, items });
 });
 
 export const POST = route(async (ctx) => {

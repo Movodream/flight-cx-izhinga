@@ -12,6 +12,44 @@ import { Button } from '@/components/ui/button';
 import { apiFetch } from '@/lib/client';
 
 const ACCEPT = 'image/jpeg,image/png,image/webp';
+/** Aim a little under the server's limit, which also covers the form's own overhead. */
+const TARGET_BYTES = PLACE_IMAGE_MAX_BYTES - 256 * 1024;
+const MAX_SIDE = 2560;
+
+/**
+ * Gets a photo ready to send. A photo that already fits is sent as it is. A bigger one is scaled
+ * down and saved again as JPEG, at the best quality that fits, so any size can be chosen.
+ */
+export async function preparePhoto(file: File): Promise<File> {
+  if (file.size <= TARGET_BYTES) return file;
+  const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
+  try {
+    let scale = Math.min(1, MAX_SIDE / Math.max(bitmap.width, bitmap.height));
+    for (let attempt = 0; attempt < 6; attempt++) {
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+      canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+      const ctx = canvas.getContext('2d');
+      if (!ctx) break;
+      // A flat white base, because JPEG has no see-through areas.
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+      for (const quality of [0.88, 0.8, 0.7]) {
+        const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, 'image/jpeg', quality));
+        if (blob && blob.size <= TARGET_BYTES) {
+          return new File([blob], file.name.replace(/\.[^.]+$/, '') + '.jpg', {
+            type: 'image/jpeg',
+          });
+        }
+      }
+      scale *= 0.75;
+    }
+  } finally {
+    bitmap.close();
+  }
+  throw new Error('could not be made small enough to upload.');
+}
 
 /** Uploads one photo to a saved place and returns the place's photos. */
 export async function uploadPlacePhoto(placeId: string, file: File): Promise<PlaceImageDto[]> {
@@ -63,7 +101,6 @@ export function PlacePhotos({
     for (const f of files) {
       if (!ACCEPT.split(',').includes(f.type))
         toast.error(`${f.name}: use a JPEG, PNG or WebP photo.`);
-      else if (f.size > PLACE_IMAGE_MAX_BYTES) toast.error(`${f.name} is larger than 5 MB.`);
       else usable.push(f);
     }
     if (usable.length > room) {
@@ -71,7 +108,18 @@ export function PlacePhotos({
         `Only ${room} more photo${room === 1 ? '' : 's'} can be added. The rest were skipped.`,
       );
     }
-    const take = usable.slice(0, room);
+    const chosen = usable.slice(0, room);
+    if (chosen.length === 0) return;
+    setBusy(true);
+    const take: File[] = [];
+    for (const f of chosen) {
+      try {
+        take.push(await preparePhoto(f));
+      } catch (err) {
+        toast.error(`${f.name}: ${err instanceof Error ? err.message : 'could not be read.'}`);
+      }
+    }
+    setBusy(false);
     if (take.length === 0) return;
     if (!placeId) {
       onPending([...pending, ...take]);
@@ -136,8 +184,8 @@ export function PlacePhotos({
           {full ? 'This place has all its photos' : 'Drop photos here'}
         </p>
         <p className="text-xs text-muted-foreground">
-          Up to {PLACE_IMAGE_MAX_COUNT} photos, JPEG, PNG or WebP, 5 MB each. The first one is the
-          cover.
+          Up to {PLACE_IMAGE_MAX_COUNT} photos, JPEG, PNG or WebP, any size. Large photos are shrunk
+          for you. The first one is the cover.
         </p>
         <Button
           type="button"

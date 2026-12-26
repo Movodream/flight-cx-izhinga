@@ -90,6 +90,24 @@ export const destinationSchema = z.object({
 const shortText = (max: number) => z.string().trim().min(2).max(max);
 
 /** A team correction to an imported airport. At least one thing must actually change. */
+/** A new airport the team adds. Coordinates are the airport's, for example copied from a map. */
+export const airportCreateSchema = z.object({
+  iata: z
+    .string()
+    .trim()
+    .regex(/^[A-Za-z]{3}$/, 'Use a three-letter airport code.')
+    .transform((s) => s.toUpperCase()),
+  name: shortText(120),
+  city: shortText(80),
+  country: z
+    .string()
+    .trim()
+    .toUpperCase()
+    .regex(/^[A-Z]{2}$/, 'Choose the country.'),
+  latitude: z.number().min(-90).max(90),
+  longitude: z.number().min(-180).max(180),
+});
+
 export const airportCorrectionSchema = z
   .object({
     iata: z

@@ -4,7 +4,7 @@ import type { PlaceKind, PlaceStatus } from '@izhinga/contracts';
 import { useRef } from 'react';
 import { KIND_LABEL, STATUS_LABEL } from '@/lib/labels';
 import { cn } from '@/lib/utils';
-import { KIND_ICON, KIND_TINT } from './place-card';
+import { KIND_ICON, KIND_TINT } from './place-meta';
 
 /** Moves the choice with the arrow keys, as a radio group does. */
 function arrowKeys<T extends string>(options: readonly T[], value: T, set: (v: T) => void) {

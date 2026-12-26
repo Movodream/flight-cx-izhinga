@@ -7,6 +7,14 @@ import type {
   PriceTier,
 } from '@izhinga/contracts';
 
+/** A readable name for a leg: ONWARD, RETURN, or LEG_3 and up on a multi-city trip. */
+export function legName(journeyLeg: string): string {
+  if (journeyLeg === 'ONWARD') return 'Onward leg';
+  if (journeyLeg === 'RETURN') return 'Return leg';
+  const n = /^LEG_(\d+)$/.exec(journeyLeg)?.[1];
+  return n ? `Leg ${n}` : journeyLeg;
+}
+
 export const KIND_LABEL: Record<PlaceKind, string> = {
   hotel: 'Hotel',
   cafe: 'Café',
@@ -67,6 +75,7 @@ const ACTION_LABEL: Record<string, string> = {
   'place.create': 'Added a place',
   'place.update': 'Changed a place',
   'place.image_add': 'Added a photo to a place',
+  'place.delete': 'Deleted a place',
   'place.image_remove': 'Removed a photo from a place',
   'packing_item.create': 'Added a packing item',
   'packing_item.update': 'Changed a packing item',
