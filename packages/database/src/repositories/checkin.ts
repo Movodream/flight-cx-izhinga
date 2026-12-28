@@ -318,9 +318,22 @@ export async function reopenCheckin(id: string, actor: Actor): Promise<{ restore
     if (await BoardingPassModel.exists({ jobId: id }).session(session)) {
       throw new InvalidStateError();
     }
-    const booking = await FlightBookingModel.findOne({ 'legs.jobId': id })
-      .session(session)
-      .lean<{ legs: Array<{ jobId?: Types.ObjectId; sealed: string }> }>();
+    const booking = await FlightBookingModel.findOne({ 'legs.jobId': id }).session(session).lean<{
+      legs: Array<{ jobId?: Types.ObjectId; sealed: string }>;
+      consent?: { webCheckin: boolean };
+      bookingStatus?: string;
+    }>();
+    // A customer who withdrew consent, or a cancelled booking, cannot be checked in again.
+    if (
+      booking &&
+      (booking.consent?.webCheckin === false || booking.bookingStatus === 'cancelled')
+    ) {
+      throw new InvalidStateError(
+        booking.bookingStatus === 'cancelled'
+          ? 'This booking was cancelled, so the check-in cannot be reopened.'
+          : 'The customer withdrew consent for web check-in, so it cannot be reopened.',
+      );
+    }
     const sealed = booking?.legs.find((l) => l.jobId && String(l.jobId) === id)?.sealed;
     let res;
     try {

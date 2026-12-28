@@ -43,7 +43,7 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { apiFetch } from '@/lib/client';
-import { CHECKIN_STATUS_LABEL } from '@/lib/labels';
+import { CHECKIN_STATUS_LABEL, legName } from '@/lib/labels';
 import { clock, shiftDate, span, todayLocal } from './format';
 
 interface DayResponse {
@@ -374,7 +374,7 @@ export function FlightsView({ rules }: { rules: TimingRuleRowDto[] }) {
                           {f.route}
                           {f.fromTerminal ? ` · Terminal ${f.fromTerminal}` : ''} ·{' '}
                           {f.international ? 'International' : 'Domestic'}
-                          {f.journeyLeg === 'RETURN' ? ' · Return' : ''}
+                          {f.journeyLeg === 'ONWARD' ? '' : ` · ${legName(f.journeyLeg)}`}
                         </span>
                       </div>
                     </TableCell>
@@ -395,7 +395,11 @@ export function FlightsView({ rules }: { rules: TimingRuleRowDto[] }) {
                         </div>
                       ) : (
                         <span className="text-xs text-muted-foreground">
-                          {f.consent ? 'No task' : 'Said no to web check-in'}
+                          {f.consent === null
+                            ? 'Waiting for consent'
+                            : f.consent
+                              ? 'No task'
+                              : 'Said no to web check-in'}
                         </span>
                       )}
                     </TableCell>

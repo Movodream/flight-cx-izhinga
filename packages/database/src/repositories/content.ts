@@ -2,6 +2,7 @@ import type { ClientSession, Types } from 'mongoose';
 import { withTransaction } from '../connection';
 import { DuplicateError, InvalidStateError, NotFoundError, VersionConflictError } from '../errors';
 import { AdminUserModel } from '../models/admin-user';
+import { ApiClientModel } from '../models/api-client';
 import { AuditLogModel } from '../models/audit-log';
 import { PackingItemModel, type PackingItemRecord } from '../models/packing-item';
 import { PlaceModel, type PlaceImage, type PlaceRecord } from '../models/place';
@@ -10,6 +11,8 @@ import { recordAudit } from './admin';
 type Actor = { actorId: Types.ObjectId; requestId: string };
 
 const norm = (v: string | undefined) => (v ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
+/** Case-insensitive matching that the collated indexes on places can serve (strength 2 ignores case). */
+const CI = { locale: 'en', strength: 2 } as const;
 const escapeRegex = (v: string) => v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 function isDuplicateKey(err: unknown): boolean {
@@ -129,6 +132,7 @@ export async function createPlace(fields: PlaceFields, actor: Actor): Promise<Pl
           requestId: actor.requestId,
           resourceType: 'place',
           resourceId: String(doc._id),
+          detail: { name: doc.name, ...(doc.airportCode ? { airport: doc.airportCode } : {}) },
         },
         session,
       );
@@ -150,8 +154,16 @@ export async function updatePlace(
       const doc = await PlaceModel.findById(id).session(session);
       if (!doc) throw new NotFoundError();
       if (doc.__v !== expectedVersion) throw new VersionConflictError();
+      const before = doc.toObject() as unknown as Record<string, unknown>;
       applyPlace(doc, fields);
       doc.updatedBy = actor.actorId;
+      // Which fields changed, by name only, so a reviewer sees what was edited.
+      const after = doc.toObject() as unknown as Record<string, unknown>;
+      const changed = [...new Set([...Object.keys(before), ...Object.keys(after)])]
+        .filter(
+          (k) => !['_id', '__v', 'updatedAt', 'updatedBy', 'createdAt', 'createdBy'].includes(k),
+        )
+        .filter((k) => JSON.stringify(before[k]) !== JSON.stringify(after[k]));
       await doc.save({ session });
       await recordAudit(
         {
@@ -161,6 +173,10 @@ export async function updatePlace(
           requestId: actor.requestId,
           resourceType: 'place',
           resourceId: id,
+          detail: {
+            name: doc.name,
+            changed: changed.length ? changed.slice(0, 12).join(', ') : 'nothing',
+          },
         },
         session,
       );
@@ -186,6 +202,10 @@ export async function deletePlace(id: string, actor: Actor): Promise<PlaceRecord
         requestId: actor.requestId,
         resourceType: 'place',
         resourceId: id,
+        detail: {
+          name: removed.name,
+          ...(removed.airportCode ? { airport: removed.airportCode } : {}),
+        },
       },
       session,
     );
@@ -360,17 +380,68 @@ export async function listAudit(filter: { limit: number; cursor?: string }) {
   const hasMore = rows.length > filter.limit;
   const items = hasMore ? rows.slice(0, filter.limit) : rows;
   const actorIds = [...new Set(items.flatMap((r) => (r.actorId ? [String(r.actorId)] : [])))];
-  const users = actorIds.length
-    ? await AdminUserModel.find({ _id: { $in: actorIds } }, { email: 1 }).lean()
-    : [];
+  const placeIds = [
+    ...new Set(
+      items.flatMap((r) =>
+        r.resourceType === 'place' && r.resourceId && /^[a-f\d]{24}$/i.test(r.resourceId)
+          ? [r.resourceId]
+          : [],
+      ),
+    ),
+  ];
+  // One small lookup per kind, for the whole page: admins, then app API keys, then place names.
+  const [users, clients, places] = await Promise.all([
+    actorIds.length
+      ? AdminUserModel.find({ _id: { $in: actorIds } }, { email: 1 }).lean()
+      : Promise.resolve([]),
+    actorIds.length
+      ? ApiClientModel.find({ _id: { $in: actorIds } }, { name: 1 }).lean()
+      : Promise.resolve([]),
+    placeIds.length
+      ? PlaceModel.find({ _id: { $in: placeIds } }, { name: 1 }).lean()
+      : Promise.resolve([]),
+  ]);
   const emailById = new Map(users.map((u) => [String(u._id), u.email]));
+  const clientById = new Map(clients.map((c) => [String(c._id), c.name]));
+  const placeById = new Map(places.map((p) => [String(p._id), p.name]));
   return {
     items: items.map((r) => ({
       id: String((r as { _id: unknown })._id),
       at: r.at,
       action: r.action,
       outcome: r.outcome,
-      actor: r.actorId ? (emailById.get(String(r.actorId)) ?? null) : null,
+      actor: r.actorId
+        ? (emailById.get(String(r.actorId)) ?? clientById.get(String(r.actorId)) ?? null)
+        : null,
+      actorKind: (r.actorId && emailById.has(String(r.actorId))
+        ? 'admin'
+        : r.actorId && clientById.has(String(r.actorId))
+          ? 'app'
+          : 'unknown') as 'admin' | 'app' | 'unknown',
+      ...(r.resourceType && r.resourceId
+        ? {
+            target: {
+              type: r.resourceType,
+              id: r.resourceId,
+              ...(() => {
+                // A place shows its current name; anything else shows the name saved with the entry.
+                const name =
+                  (r.resourceType === 'place' ? placeById.get(r.resourceId) : undefined) ??
+                  r.detail?.name;
+                return typeof name === 'string' ? { name } : {};
+              })(),
+            },
+          }
+        : {}),
+      ...(() => {
+        // The name is shown as the target, so it is not repeated as a detail.
+        const rest = Object.fromEntries(
+          Object.entries(r.detail ?? {}).filter(([k]) => !(r.resourceId && k === 'name')),
+        );
+        return Object.keys(rest).length
+          ? { detail: rest as Record<string, string | number | boolean> }
+          : {};
+      })(),
       requestId: r.requestId,
     })),
     nextCursor: hasMore ? String((items[items.length - 1] as { _id: unknown })._id) : null,
@@ -400,9 +471,11 @@ export async function listLocalGuruPlaces(
   limit: number,
 ): Promise<PlaceRecord[]> {
   const code = airportCode.toUpperCase();
+  // An exact, case-insensitive match served by the collated indexes on the place model.
   const or: Array<Record<string, unknown>> = [{ airportCode: code }];
-  if (city) or.push({ city: new RegExp(`^${escapeRegex(city)}$`, 'i') });
+  if (city) or.push({ city });
   const rows = await PlaceModel.find({ kind: { $in: kinds }, status: 'published', $or: or })
+    .collation(CI)
     .sort({ verifiedOn: -1, name: 1 })
     .limit(limit)
     .lean<PlaceRecord[]>();

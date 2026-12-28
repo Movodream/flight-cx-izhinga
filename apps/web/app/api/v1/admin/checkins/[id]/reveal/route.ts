@@ -65,7 +65,9 @@ export const POST = route(async (ctx) => {
               adults: source.leg.adults ?? 0,
               children: source.leg.children ?? 0,
               infants: source.leg.infants ?? 0,
-              consentAt: source.booking.consent.at.toISOString(),
+              ...(source.booking.consent
+                ? { consentAt: source.booking.consent.at.toISOString() }
+                : {}),
               timesSent: source.booking.revision,
             },
           }

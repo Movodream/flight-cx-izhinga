@@ -193,7 +193,14 @@ export interface AuditEntryDto {
   at: string;
   action: string;
   outcome: 'success' | 'failure';
+  /** The admin's email, or the name of the app's API key. Null when it cannot be told. */
   actor: string | null;
+  /** Whether a team member (admin) or the app (an API key) did it. */
+  actorKind: 'admin' | 'app' | 'unknown';
+  /** What the action was done to. For a place, its name is included. */
+  target?: { type: string; id: string; name?: string };
+  /** Short, non-sensitive facts stored with the entry, for example the old and new answer. */
+  detail?: Record<string, string | number | boolean>;
   requestId: string;
 }
 

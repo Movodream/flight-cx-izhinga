@@ -63,10 +63,18 @@ const itineraryPassenger = z.object({
   CountryCode: upper(3),
 });
 
+/** Most journeys one booking may hold (multi-city). */
+export const MAX_LEGS = 6;
+
 export const legSchema = z.object({
   izhinga_booking_id: text(64),
   vendor_booking_id: text(64),
+  /** 1, 2, 3 … in travel order. If missing, the position in the list (or ONWARD = 1, RETURN = 2). */
+  leg_no: z.number().int().min(1).max(MAX_LEGS).optional(),
+  /** `ticketed` is the only value that makes web check-in possible. `b_status` is the older name. */
+  ticket_status: upper(20),
   b_status: upper(20),
+  baggage: z.object({ checkin: text(30), cabin: text(30) }).optional(),
   flight_status: text(30),
   journey_type: upper(12),
   journey_leg: upper(10),
@@ -100,22 +108,99 @@ export const legSchema = z.object({
     .optional(),
 });
 
-export const tripIntakeSchema = z.object({
+export const BOOKING_STATUSES = ['confirmed', 'rescheduled', 'cancelled'] as const;
+export type BookingStatus = (typeof BOOKING_STATUSES)[number];
+export const TRIP_TYPES = ['one_way', 'round_trip', 'multi_city'] as const;
+export type TripType = (typeof TRIP_TYPES)[number];
+
+const lower = (v: unknown) => (typeof v === 'string' ? v.trim().toLowerCase() : v);
+const isoDate = z.preprocess(
+  (v) => (v === null || v === undefined ? undefined : String(v).trim().slice(0, 10) || undefined),
+  z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, 'Use a date like 2027-01-11')
+    .optional(),
+);
+
+export const bookingIntakeSchema = z
+  .object({
+    izhinga_booking_id: z
+      .string()
+      .trim()
+      .min(1)
+      .max(64)
+      .regex(/^[A-Za-z0-9._:-]+$/, 'Use letters, digits and . _ : - only'),
+    booking_status: z.preprocess(lower, z.enum(BOOKING_STATUSES)),
+    /** The customer's id in the booking system. Kept as a reference only. */
+    user_id: text(64),
+    /** When the booking was made, ISO 8601. */
+    booked_at: z.preprocess(
+      (v) => (v === null || v === undefined ? undefined : String(v).trim() || undefined),
+      z
+        .string()
+        .max(40)
+        .refine((v) => Number.isFinite(Date.parse(v)), 'Use an ISO date and time')
+        .optional(),
+    ),
+    trip_type: z.preprocess(lower, z.enum(TRIP_TYPES).optional()),
+    legs: z.array(legSchema).max(MAX_LEGS).optional(),
+    /** A hotel booked together with the trip. */
+    linked_hotel: z
+      .object({
+        city: text(80),
+        check_in_date: isoDate,
+        check_out_date: isoDate,
+        name: text(120),
+      })
+      .optional(),
+  })
+  .superRefine((v, ctx) => {
+    if (v.booking_status !== 'cancelled' && (!v.legs || v.legs.length === 0)) {
+      ctx.addIssue({ code: 'custom', path: ['legs'], message: 'Send at least one leg.' });
+    }
+  });
+export type BookingIntakeInput = z.infer<typeof bookingIntakeSchema>;
+
+/** FLT-02: the customer's yes or no to web check-in, for the whole booking. */
+export const consentInputSchema = z.object({
   izhinga_booking_id: z
     .string()
     .trim()
     .min(1)
     .max(64)
     .regex(/^[A-Za-z0-9._:-]+$/, 'Use letters, digits and . _ : - only'),
-  /** The traveller's yes or no to web check-in. Required the first time, optional afterwards. */
-  consent_web_checkin: z.boolean().optional(),
-  legs: z.array(legSchema).min(1).max(2),
+  consent: z.boolean(),
 });
-export type TripIntakeInput = z.infer<typeof tripIntakeSchema>;
+export type ConsentInput = z.infer<typeof consentInputSchema>;
+
+/** FLT-03 and the other GET calls: the booking is named in the query string. */
+export const packingQuerySchema = z.object({
+  izhinga_booking_id: z
+    .string()
+    .trim()
+    .min(1)
+    .max(64)
+    .regex(/^[A-Za-z0-9._:-]+$/),
+});
+
+/** FLT-05: the booking, and how many hotels to list under each popular destination. */
+export const hotelsQuerySchema = packingQuerySchema.extend({
+  per_destination: z.coerce.number().int().min(1).max(20).default(10),
+});
+
+export type CheckinTaskState = 'open' | 'cancelled' | 'done' | 'none';
+export type NoTaskReason =
+  | 'not_ticketed'
+  | 'no_airline_reference'
+  | 'no_traveller'
+  | 'flight_departed'
+  | 'consent_withdrawn'
+  | 'not_eligible';
 
 // ---------- normalised shape ----------
 
-export type JourneyLeg = 'ONWARD' | 'RETURN';
+/** A readable name for a leg: ONWARD, RETURN, or LEG_3 and up in a multi-city trip. */
+export type JourneyLeg = string;
 export type TripKind = 'domestic' | 'international';
 
 export interface NormalizedSegment {
@@ -160,7 +245,10 @@ export interface SealedLegDetails {
 }
 
 export interface NormalizedLeg {
+  /** 1, 2, 3 … in travel order. */
+  legNo: number;
   journeyLeg: JourneyLeg;
+  baggage?: { checkin?: string; cabin?: string };
   tripKind: TripKind;
   airlineCode: string;
   airlineName?: string;
@@ -214,10 +302,10 @@ export function normalizeLeg(
     throw new IntakeProblem('Every segment needs 3-letter origin and destination airport codes.');
   }
 
-  const legName = raw.journey_leg ?? (index === 0 ? 'ONWARD' : 'RETURN');
-  if (legName !== 'ONWARD' && legName !== 'RETURN') {
-    throw new IntakeProblem('journey_leg must be ONWARD or RETURN.');
+  if (raw.journey_leg && raw.journey_leg !== 'ONWARD' && raw.journey_leg !== 'RETURN') {
+    throw new IntakeProblem('journey_leg must be ONWARD or RETURN. Use leg_no for more legs.');
   }
+  const legNo = raw.leg_no ?? (raw.journey_leg === 'RETURN' ? 2 : raw.journey_leg ? 1 : index + 1);
 
   const airlineCode = raw.airline?.code ?? raw.pnrs?.[0]?.airline_code ?? seg0.Airline?.AirlineCode;
   if (!airlineCode || !/^[A-Z0-9]{2,3}$/.test(airlineCode)) {
@@ -280,10 +368,20 @@ export function normalizeLeg(
   if (!email && !phone) needs.push('contact');
 
   const count = (t: string) => passengers.filter((p) => p.paxType === t).length;
-  const status = raw.b_status ?? 'UNKNOWN';
+  const status = raw.ticket_status ?? raw.b_status ?? 'UNKNOWN';
   const dep = segments[0]!.departs;
   return {
-    journeyLeg: legName,
+    legNo,
+    // The readable name is set once the trip type is known (see normalizeTrip).
+    journeyLeg: legNo === 1 ? 'ONWARD' : `LEG_${legNo}`,
+    ...(raw.baggage && (raw.baggage.checkin || raw.baggage.cabin)
+      ? {
+          baggage: {
+            ...(raw.baggage.checkin ? { checkin: raw.baggage.checkin } : {}),
+            ...(raw.baggage.cabin ? { cabin: raw.baggage.cabin } : {}),
+          },
+        }
+      : {}),
     tripKind,
     airlineCode,
     ...(raw.airline?.name ? { airlineName: raw.airline.name } : {}),
@@ -314,12 +412,58 @@ export function normalizeLeg(
   };
 }
 
-export function normalizeTrip(input: TripIntakeInput): NormalizedLeg[] {
-  const legs = input.legs.map((l, i) => normalizeLeg(l, i, input.izhinga_booking_id));
-  if (legs.length === 2 && legs[0]!.journeyLeg === legs[1]!.journeyLeg) {
-    throw new IntakeProblem('Two legs cannot both be ' + legs[0]!.journeyLeg + '.');
+export interface NormalizedTrip {
+  tripType: TripType;
+  tripKind: TripKind;
+  legs: NormalizedLeg[];
+}
+
+/**
+ * The legs of a booking in travel order, with the trip type worked out. A one-way trip has one leg;
+ * a round trip is two legs that end where they began; anything else is multi-city.
+ */
+export function normalizeTrip(input: BookingIntakeInput): NormalizedTrip {
+  const raw = input.legs ?? [];
+  const legs = raw
+    .map((l, i) => normalizeLeg(l, i, input.izhinga_booking_id))
+    .sort((a, b) => a.legNo - b.legNo);
+  if (new Set(legs.map((l) => l.legNo)).size !== legs.length) {
+    throw new IntakeProblem('Two legs have the same leg_no.');
   }
-  return legs;
+  const first = legs[0]?.segments[0];
+  const lastLeg = legs[legs.length - 1];
+  const back = lastLeg?.segments[lastLeg.segments.length - 1];
+  const returnsHome =
+    legs.length === 2 &&
+    legs[0]!.segments[legs[0]!.segments.length - 1]?.to === legs[1]!.segments[0]?.from &&
+    first?.from === back?.to;
+  const derived: TripType =
+    legs.length === 1 ? 'one_way' : returnsHome ? 'round_trip' : 'multi_city';
+  const tripType = input.trip_type ?? derived;
+  if (tripType === 'one_way' && legs.length !== 1) {
+    throw new IntakeProblem('A one_way trip has exactly one leg.');
+  }
+  if (tripType === 'round_trip' && legs.length !== 2) {
+    throw new IntakeProblem('A round_trip has exactly two legs.');
+  }
+  if (tripType === 'multi_city' && legs.length < 2) {
+    throw new IntakeProblem('A multi_city trip has at least two legs.');
+  }
+  for (const l of legs) {
+    l.journeyLeg =
+      tripType === 'round_trip'
+        ? l.legNo === 1
+          ? 'ONWARD'
+          : 'RETURN'
+        : tripType === 'one_way'
+          ? 'ONWARD'
+          : `LEG_${l.legNo}`;
+  }
+  return {
+    tripType,
+    tripKind: legs.some((l) => l.tripKind === 'international') ? 'international' : 'domestic',
+    legs,
+  };
 }
 
 // ---------- what the app gets back ----------
@@ -329,14 +473,19 @@ export type LegCheckinState = 'not_requested' | 'waiting' | 'in_progress' | 'don
 /** Everything we hold about one booking, as the app receives it. Snake case, like the request. */
 export interface TripStatusDto {
   izhinga_booking_id: string;
+  booking_status: BookingStatus;
+  trip_type?: TripType;
   trip_kind: TripKind;
-  consent_web_checkin: boolean;
+  /** Null until the app has sent the customer's yes or no. */
+  consent_web_checkin: boolean | null;
   /** How many times the app has sent this booking. */
   times_received: number;
   /** When all of this booking's data is deleted: 24 hours after the last arrival. */
   data_kept_until?: string;
   legs: Array<{
+    leg_no: number;
     journey_leg: JourneyLeg;
+    baggage?: { checkin?: string; cabin?: string };
     route: string;
     travel_date?: string;
     airline_code: string;

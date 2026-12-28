@@ -1,4 +1,5 @@
 import type { Types } from 'mongoose';
+import { refCached } from '../ref-cache';
 import {
   emptyBundleContent,
   validateBundle,
@@ -280,4 +281,9 @@ export async function importLegacyItems(actor: Actor): Promise<{ added: number; 
     );
     return { added: imported.length, skipped: legacy.length - imported.length };
   });
+}
+
+/** getActiveBundle for the apps: the published packing rules, kept for a few minutes. */
+export function getActiveBundleRef(): Promise<MasterBundle | null> {
+  return refCached('packing-bundle', getActiveBundle);
 }

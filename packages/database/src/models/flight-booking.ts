@@ -1,7 +1,20 @@
 import mongoose, { Schema, type Model, type Types } from 'mongoose';
 
+/** What a check-in task needs from the leg. Kept plain so consent can open the task later. */
+export interface LegJobSeed {
+  airline: string;
+  fingerprint: string;
+  bookingHint: string;
+  customerName: string;
+  passengerLabel?: string;
+}
+
 export interface FlightBookingLeg {
-  journeyLeg: 'ONWARD' | 'RETURN';
+  /** 1, 2, 3 … in travel order. Older records may lack it: use the position. */
+  legNo?: number;
+  /** A readable name: ONWARD, RETURN or LEG_3 and up. */
+  journeyLeg: string;
+  baggage?: { checkin?: string; cabin?: string };
   airlineCode: string;
   airlineName?: string;
   isLcc: boolean;
@@ -29,15 +42,26 @@ export interface FlightBookingLeg {
   needs: string[];
   /** AES-GCM sealed names, dates of birth, ticket numbers, passports, contact and references. */
   sealed: string;
+  /** Present when the leg could be checked in at all (ticketed, has an airline reference). */
+  jobSeed?: LegJobSeed;
   jobId?: Types.ObjectId;
 }
+
+export type BookingStatus = 'confirmed' | 'rescheduled' | 'cancelled';
 
 export interface FlightBookingRecord {
   _id: Types.ObjectId;
   /** The app's booking id, unique. */
   bookingId: string;
   tripKind: 'domestic' | 'international';
-  consent: { webCheckin: boolean; at: Date; clientId: Types.ObjectId };
+  tripType?: 'one_way' | 'round_trip' | 'multi_city';
+  bookingStatus?: BookingStatus;
+  /** The customer's id in the booking system, a reference only. */
+  userId?: string;
+  bookedAt?: Date;
+  linkedHotel?: { city?: string; checkInDate?: string; checkOutDate?: string; name?: string };
+  /** Absent until the app has sent the customer's yes or no. */
+  consent?: { webCheckin: boolean; at: Date; clientId: Types.ObjectId };
   legs: FlightBookingLeg[];
   /** Number of times the app has sent this booking. */
   revision: number;
@@ -49,7 +73,9 @@ export interface FlightBookingRecord {
 
 const leg = new Schema(
   {
-    journeyLeg: { type: String, enum: ['ONWARD', 'RETURN'], required: true },
+    legNo: Number,
+    journeyLeg: { type: String, required: true },
+    baggage: { type: new Schema({ checkin: String, cabin: String }, { _id: false }) },
     airlineCode: { type: String, required: true },
     airlineName: String,
     isLcc: Boolean,
@@ -66,6 +92,18 @@ const leg = new Schema(
     infants: Number,
     needs: { type: [String], default: [] },
     sealed: { type: String, required: true },
+    jobSeed: {
+      type: new Schema(
+        {
+          airline: String,
+          fingerprint: String,
+          bookingHint: String,
+          customerName: String,
+          passengerLabel: String,
+        },
+        { _id: false },
+      ),
+    },
     jobId: Schema.Types.ObjectId,
   },
   { _id: false },
@@ -75,12 +113,31 @@ const schema = new Schema(
   {
     bookingId: { type: String, required: true },
     tripKind: { type: String, enum: ['domestic', 'international'], required: true },
-    consent: {
-      webCheckin: { type: Boolean, required: true },
-      at: { type: Date, required: true },
-      clientId: { type: Schema.Types.ObjectId, required: true },
+    tripType: { type: String, enum: ['one_way', 'round_trip', 'multi_city'] },
+    bookingStatus: {
+      type: String,
+      enum: ['confirmed', 'rescheduled', 'cancelled'],
+      default: 'confirmed',
     },
-    legs: { type: [leg], required: true },
+    userId: String,
+    bookedAt: Date,
+    linkedHotel: {
+      type: new Schema(
+        { city: String, checkInDate: String, checkOutDate: String, name: String },
+        { _id: false },
+      ),
+    },
+    consent: {
+      type: new Schema(
+        {
+          webCheckin: { type: Boolean, required: true },
+          at: { type: Date, required: true },
+          clientId: { type: Schema.Types.ObjectId, required: true },
+        },
+        { _id: false },
+      ),
+    },
+    legs: { type: [leg], default: [] },
     revision: { type: Number, default: 1, required: true },
     purgeAfter: Date,
   },

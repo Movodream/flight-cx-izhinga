@@ -9,7 +9,7 @@ import { packingViewFor, toPackingListDto } from '@/lib/trip-extras';
 
 /**
  * The packing list for a stored booking, built by the same code as the app's
- * `GET /trips/{id}/packing-list`, so the team sees what the customer's app receives. The app's
+ * `GET /api/v1/flight/packing`, so the team sees what the customer's app receives. The app's
  * endpoint needs an API key that must never reach a browser, so the dashboard calls this one.
  * Nothing is saved.
  */

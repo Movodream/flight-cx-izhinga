@@ -4,6 +4,7 @@ import { connectMongo, disconnectMongo, pingMongo } from '@izhinga/database';
 import { createLogger, type CheckMap } from '@izhinga/observability';
 import { createRedisConnection, pingRedis } from '@izhinga/queues';
 import { bucketPinger, createStorageClient } from '@izhinga/storage';
+import { startHotelTokenKeepAlive } from './hotel/token-keepalive';
 import { startBookingRetention } from './storage/booking-retention';
 import { startPassRetention } from './storage/retention';
 import { startHealthServer } from './health-server';
@@ -46,6 +47,9 @@ const retention = startPassRetention({ env, log, s3, bucket: storage?.bucket });
 // Bookings are deleted 24 hours after the traveller's last arrival.
 const bookingRetention = startBookingRetention({ log, s3, bucket: storage?.bucket });
 
+// The hotel search sign-in is renewed before it expires (only when the hotel search is configured).
+const hotelKeepAlive = startHotelTokenKeepAlive({ env, log });
+
 async function shutdown(signal: string): Promise<void> {
   if (shuttingDown) return;
   shuttingDown = true;
@@ -54,6 +58,7 @@ async function shutdown(signal: string): Promise<void> {
   forced.unref();
   retention?.stop();
   bookingRetention.stop();
+  hotelKeepAlive?.stop();
   await new Promise<void>((resolve) => server.close(() => resolve()));
   await redis?.quit().catch(() => undefined);
   s3?.destroy();

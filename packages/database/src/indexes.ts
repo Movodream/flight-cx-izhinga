@@ -18,6 +18,8 @@ import {
   GeoSubdivisionModel,
 } from './models/geography';
 import { PlaceModel } from './models/place';
+import { HotelCredentialModel } from './models/hotel-credential';
+import { PopularDestinationModel } from './models/popular-destination';
 
 /** Explicit index creation. Every model that declares indexes must be listed here. */
 export async function ensureIndexes(): Promise<string[]> {
@@ -26,6 +28,8 @@ export async function ensureIndexes(): Promise<string[]> {
     AdminSessionModel,
     AuditLogModel,
     PlaceModel,
+    PopularDestinationModel,
+    HotelCredentialModel,
     PackingItemModel,
     CheckinJobModel,
     CheckinTimingRuleModel,

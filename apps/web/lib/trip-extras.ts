@@ -125,15 +125,19 @@ export function toPackingListDto(view: TripView, trip: BookingTrip): PackingList
 /** The engine's full result for a stored booking, plus the trip it was built from. */
 export async function packingViewFor(
   booking: FlightBookingRecord,
+  cached = false,
 ): Promise<{ trip: BookingTrip; view: TripView } | null> {
   const trip = bookingToTrip(booking);
   if (!trip) return null;
-  return { trip, view: await buildBookingView(trip.context, trip.destinationAirport) };
+  return { trip, view: await buildBookingView(trip.context, trip.destinationAirport, cached) };
 }
 
 /** The packing list the app receives, or null when the booking has no flight to plan for. */
-export async function packingListFor(booking: FlightBookingRecord): Promise<PackingListDto | null> {
-  const built = await packingViewFor(booking);
+export async function packingListFor(
+  booking: FlightBookingRecord,
+  cached = false,
+): Promise<PackingListDto | null> {
+  const built = await packingViewFor(booking, cached);
   return built ? toPackingListDto(built.view, built.trip) : null;
 }
 

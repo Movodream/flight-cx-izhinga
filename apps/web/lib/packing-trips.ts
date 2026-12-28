@@ -1,4 +1,4 @@
-import { getActiveBundle } from '@izhinga/database';
+import { getActiveBundle, getActiveBundleRef } from '@izhinga/database';
 import {
   emptyBundleContent,
   generateChecklist,
@@ -25,14 +25,17 @@ export interface TripView {
 export async function buildBookingView(
   context: TripContext,
   destinationAirport: string,
+  /** True for customer-facing calls: the rules and reference data come through a short cache. */
+  cached = false,
 ): Promise<TripView> {
-  const active = await getActiveBundle();
+  const active = await (cached ? getActiveBundleRef() : getActiveBundle());
   const bundle: MasterBundle = active ?? { ...emptyBundleContent(), version: 0 };
   const now = new Date();
   const { context: enriched, report } = await withGeography(
     context,
     { airport: destinationAirport },
     now,
+    cached,
   );
   const full = generateChecklist({
     bundle,

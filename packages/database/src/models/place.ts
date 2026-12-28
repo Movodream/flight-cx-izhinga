@@ -90,6 +90,17 @@ schema.index({ airportCode: 1, kind: 1, status: 1 });
 // The admin list: newest first, narrowed by airport or by status alone.
 schema.index({ airportCode: 1, _id: -1 });
 schema.index({ status: 1, _id: -1 });
+// Local Guru: published outlets of an airport, or of its city by name regardless of case. The query
+// uses the same collation, which is what lets these indexes serve it.
+const CASE_INSENSITIVE = { locale: 'en', strength: 2 } as const;
+schema.index(
+  { airportCode: 1, kind: 1, status: 1 },
+  { name: 'guru_airport_ci', collation: CASE_INSENSITIVE },
+);
+schema.index(
+  { city: 1, kind: 1, status: 1 },
+  { name: 'guru_city_ci', collation: CASE_INSENSITIVE },
+);
 
 export const PlaceModel = (mongoose.models.Place ??
   mongoose.model('Place', schema)) as Model<PlaceRecord>;

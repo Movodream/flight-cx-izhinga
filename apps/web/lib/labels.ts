@@ -92,12 +92,60 @@ const ACTION_LABEL: Record<string, string> = {
   'checkin_timing.create': 'Added an airline to the check-in timing list',
   'checkin_timing.update': 'Changed an airline’s check-in timing',
   'checkin_timing.delete': 'Removed an airline’s saved check-in timing',
+  'destination.create': 'Added a popular destination',
+  'destination.update': 'Changed a popular destination',
+  'destination.delete': 'Deleted a popular destination',
+  'destination.import': 'Imported popular destinations from a file',
+  'destination.city_airports': 'Changed the settings of a city’s destinations',
+  'booking.create': 'The app sent a new booking',
+  'booking.update': 'The app changed a booking',
+  'booking.cancel': 'The app cancelled a booking',
+  'booking.consent': 'The app recorded web check-in consent',
+  'api_client.create': 'Created an API key for the app',
+  'api_client.revoke': 'Turned off an API key',
+  'boarding_pass.app_download': 'The app downloaded a boarding pass',
+  'geo_airport.create': 'Added an airport',
+  'geo_airport_correction.save': 'Saved an airport correction',
+  'geo_airport_correction.delete': 'Removed an airport correction',
+  'geo_climate.save': 'Saved climate data',
+  'geo_climate.delete': 'Removed climate data',
+  'geo_electrical.save': 'Saved plug and voltage data',
+  'geo_electrical.delete': 'Removed plug and voltage data',
+  'packing_draft.save': 'Saved a packing rules draft',
+  'packing_draft.import_legacy': 'Imported the older packing rules',
   'booking.expire': 'Deleted a booking after its trip ended',
   'boarding_pass.delete': 'Deleted a boarding pass',
   'boarding_pass.expire': 'Boarding pass deleted after its retention period',
 };
 
 export const actionLabel = (action: string) => ACTION_LABEL[action] ?? action;
+
+const TARGET_LABEL: Record<string, string> = {
+  place: 'Place',
+  flight_booking: 'Booking',
+  checkin_job: 'Check-in',
+  boarding_pass: 'Boarding pass',
+  checkin_timing: 'Check-in timing',
+  packing_item: 'Packing item',
+  packing_bundle: 'Packing rules',
+  packing_draft: 'Packing draft',
+  geo_airport: 'Airport',
+  geo_airport_correction: 'Airport fix',
+  geo_climate: 'Climate',
+  geo_electrical: 'Plugs',
+  api_client: 'API key',
+  destination: 'Popular destination',
+  destination_city: 'Destination city',
+  admin_user: 'Team member',
+};
+
+/** What an entry was done to, in words: "Place · Cafe Delhi One" or "Booking · FLT100245". */
+export function targetLabel(t: { type: string; id: string; name?: string }): string {
+  const kind = TARGET_LABEL[t.type] ?? t.type;
+  // Only the long database ids are shortened. A booking id is shown in full.
+  const what = t.name ?? (/^[a-f\d]{24}$/i.test(t.id) ? `${t.id.slice(0, 8)}…` : t.id);
+  return `${kind} · ${what}`;
+}
 
 export const formatDateTime = (iso: string) =>
   new Intl.DateTimeFormat('en-IN', {
@@ -110,3 +158,17 @@ export const formatFileSize = (bytes: number) =>
   bytes >= 1024 * 1024
     ? `${(bytes / 1024 / 1024).toFixed(1)} MB`
     : `${Math.max(1, Math.round(bytes / 1024))} KB`;
+
+export const DESTINATION_LABEL: Record<string, string> = {
+  heritage: 'Heritage',
+  religious: 'Religious',
+  fort_palace: 'Fort or palace',
+  museum: 'Museum',
+  culture: 'Culture',
+  garden_park: 'Garden or park',
+  lake: 'Lake',
+  beach: 'Beach',
+  viewpoint: 'Viewpoint',
+  transport: 'Transport (metro, railway…)',
+  other: 'Other',
+};

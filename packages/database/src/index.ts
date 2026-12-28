@@ -66,6 +66,7 @@ export type {
 } from './models/packing-master';
 export {
   getActiveBundle,
+  getActiveBundleRef,
   getBundle,
   getDraft,
   importLegacyItems,
@@ -98,6 +99,7 @@ export {
   deleteElectrical,
   geoStatus,
   getAirport,
+  getAirportRef,
   importAirports,
   importCountries,
   importSubdivisions,
@@ -105,6 +107,7 @@ export {
   listCountries,
   listElectrical,
   resolveDestination,
+  resolveDestinationRef,
   storeFetchedClimate,
   saveClimate,
   saveElectrical,
@@ -113,6 +116,7 @@ export {
   citiesInCountry,
   addAirport,
   airportCountries,
+  airportCountriesRef,
 } from './repositories/geography';
 export type {
   BrowseKind,
@@ -148,13 +152,20 @@ export {
   listLegsOnDate,
   listBookings,
   getTripPass,
-  ConsentRequiredError,
+  cancelFlightBooking,
+  syncCheckinJobs,
+  recordConsent,
+  getBooking,
+  BookingCancelledError,
 } from './repositories/trip-intake';
 export type {
   IntakeInput,
   IntakeLeg,
   IntakeResult,
   LegOnDate,
+  ConsentLegResult,
+  ConsentResult,
+  SyncResult,
   TripStatus,
 } from './repositories/trip-intake';
 export type { FlightBookingRecord, FlightBookingLeg } from './models/flight-booking';
@@ -166,3 +177,29 @@ export {
 } from './repositories/checkin-timing';
 export type { TimingRuleInput } from './repositories/checkin-timing';
 export type { CheckinTimingRuleRecord, TimingRuleFields } from './models/checkin-timing-rule';
+
+export {
+  listDestinations,
+  destinationCities,
+  createDestination,
+  updateDestination,
+  deleteDestination,
+  setCityAirports,
+  importDestinations,
+  destinationsForAirport,
+  destinationsOfCity,
+} from './repositories/destinations';
+export type { DestinationFields } from './repositories/destinations';
+export type { PopularDestinationRecord } from './models/popular-destination';
+
+export {
+  readHotelCredential,
+  saveHotelCredential,
+  claimHotelRenewal,
+  finishHotelRenewal,
+  releaseHotelRenewal,
+  markHotelNeedsLogin,
+} from './repositories/hotel-credential';
+export type { HotelCredentialInput } from './repositories/hotel-credential';
+export type { HotelCredentialRecord, HotelCredentialStatus } from './models/hotel-credential';
+export { clearRefCache } from './ref-cache';

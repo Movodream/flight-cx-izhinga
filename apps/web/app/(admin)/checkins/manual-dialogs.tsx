@@ -36,6 +36,7 @@ import {
   CHECKIN_STATUS_VARIANT,
   formatDateTime,
   formatFileSize,
+  legName,
 } from '@/lib/labels';
 
 /**
@@ -205,7 +206,7 @@ export function ViewCheckinDialog({
             {d?.trip && (
               <Badge variant="muted">
                 {d.trip.tripKind === 'international' ? 'International' : 'Domestic'} ·{' '}
-                {d.trip.journeyLeg === 'RETURN' ? 'Return leg' : 'Onward leg'}
+                {legName(d.trip.journeyLeg)}
               </Badge>
             )}
           </DialogDescription>
@@ -362,7 +363,9 @@ export function ViewCheckinDialog({
             {job.passengerLabel && <Fact label="Passenger">{job.passengerLabel}</Fact>}
             <Fact label="Added">{formatDateTime(job.createdAt)}</Fact>
             <Fact label="Last changed">{formatDateTime(job.updatedAt)}</Fact>
-            {d?.trip && <Fact label="Consent given">{formatDateTime(d.trip.consentAt)}</Fact>}
+            {d?.trip?.consentAt && (
+              <Fact label="Consent given">{formatDateTime(d.trip.consentAt)}</Fact>
+            )}
             {d?.trip && (
               <Fact label="Sent by the app">
                 {d.trip.timesSent} {d.trip.timesSent === 1 ? 'time' : 'times'}

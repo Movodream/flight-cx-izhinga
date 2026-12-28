@@ -19,7 +19,7 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { apiFetch } from '@/lib/client';
-import { actionLabel, formatDateTime } from '@/lib/labels';
+import { actionLabel, formatDateTime, targetLabel } from '@/lib/labels';
 
 export function ActivityLog() {
   const [items, setItems] = useState<AuditEntryDto[]>([]);
@@ -70,7 +70,7 @@ export function ActivityLog() {
             Sign-ins and content changes will be listed here.
           </EmptyState>
         ) : (
-          <Table className="min-w-[44rem]">
+          <Table className="min-w-[52rem]">
             <TableHeader>
               <TableRow className="hover:bg-transparent">
                 <TableHead>When</TableHead>
@@ -96,8 +96,39 @@ export function ActivityLog() {
                       <TableCell className="whitespace-nowrap text-muted-foreground">
                         <time dateTime={e.at}>{formatDateTime(e.at)}</time>
                       </TableCell>
-                      <TableCell>{e.actor ?? 'Unknown user'}</TableCell>
-                      <TableCell className="font-semibold">{actionLabel(e.action)}</TableCell>
+                      <TableCell>
+                        <div className="flex flex-col items-start gap-1">
+                          <span className="break-all">{e.actor ?? 'Not recorded'}</span>
+                          <Badge variant={e.actorKind === 'app' ? 'secondary' : 'outline'}>
+                            {e.actorKind === 'admin'
+                              ? 'Team member'
+                              : e.actorKind === 'app'
+                                ? 'App (API key)'
+                                : 'Not signed in'}
+                          </Badge>
+                        </div>
+                      </TableCell>
+                      <TableCell>
+                        <div className="flex flex-col gap-1">
+                          <span className="font-semibold">{actionLabel(e.action)}</span>
+                          {e.target && (
+                            <span className="text-sm text-muted-foreground">
+                              {targetLabel(e.target)}
+                            </span>
+                          )}
+                          {e.detail && (
+                            <span className="flex flex-wrap gap-x-3 text-xs text-muted-foreground">
+                              {Object.entries(e.detail)
+                                .slice(0, 6)
+                                .map(([k, v]) => (
+                                  <span key={k}>
+                                    {k}: <span className="text-foreground">{String(v)}</span>
+                                  </span>
+                                ))}
+                            </span>
+                          )}
+                        </div>
+                      </TableCell>
                       <TableCell>
                         <Badge variant={e.outcome === 'success' ? 'success' : 'destructive'} dot>
                           {e.outcome === 'success' ? 'Done' : 'Failed'}

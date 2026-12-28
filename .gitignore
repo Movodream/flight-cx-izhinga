@@ -12,3 +12,6 @@ next-env.d.ts
 
 # Planning documents are kept local
 docs/
+
+# The client's handover document is never published
+*.docx

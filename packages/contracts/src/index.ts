@@ -25,3 +25,4 @@ export * from './checkin-timing';
 export * from './packing-masters';
 export * from './geography';
 export * from './trip-intake';
+export * from './destination';

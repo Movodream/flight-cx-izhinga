@@ -1,4 +1,4 @@
-import { getAirport, listLocalGuruPlaces, type PlaceRecord } from '@izhinga/database';
+import { getAirportRef, listLocalGuruPlaces, type PlaceRecord } from '@izhinga/database';
 import { placeImageLinks } from './place-images';
 
 export type GuruType = 'all' | 'cafe' | 'shop' | 'place' | 'lounge';
@@ -34,7 +34,7 @@ async function toItem(p: PlaceRecord, airport: string) {
  * Returns null when the airport is not in the geography data.
  */
 export async function localGuruFor(iata: string, type: GuruType, limit: number) {
-  const airport = await getAirport(iata);
+  const airport = await getAirportRef(iata);
   if (!airport) return null;
   const city = airport.municipality ?? undefined;
   const list = async (t: Exclude<GuruType, 'all'>, kind: PlaceRecord['kind']) => {

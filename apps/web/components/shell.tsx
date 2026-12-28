@@ -2,6 +2,7 @@
 
 import {
   ChevronDown,
+  Compass,
   History,
   LayoutDashboard,
   Globe2,
@@ -36,6 +37,12 @@ const ITEMS: Array<{ href: string; label: string; icon: LucideIcon; title: strin
   { href: '/checkins', label: 'Web check-in', icon: PlaneTakeoff, title: 'Web check-in' },
   { href: '/boarding-passes', label: 'Boarding passes', icon: Ticket, title: 'Boarding passes' },
   { href: '/places', label: 'Cafés, shops and places', icon: MapPinned, title: 'Places' },
+  {
+    href: '/destinations',
+    label: 'Popular destinations',
+    icon: Compass,
+    title: 'Popular destinations',
+  },
   { href: '/packing', label: 'Packing', icon: Luggage, title: 'Packing' },
   {
     href: '/geography',

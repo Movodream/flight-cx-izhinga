@@ -26,7 +26,8 @@
     "db:indexes": "tsx scripts/db-indexes.ts",
     "storage:setup": "tsx scripts/storage-setup.ts",
     "geo:import": "tsx scripts/import-geography.ts",
-    "seed:admin": "tsx scripts/seed-admin.ts"
+    "seed:admin": "tsx scripts/seed-admin.ts",
+    "hotel:connect": "tsx scripts/hotel-connect.ts"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

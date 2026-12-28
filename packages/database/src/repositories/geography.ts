@@ -1,4 +1,5 @@
 import type { Model, Types } from 'mongoose';
+import { refCached } from '../ref-cache';
 import type {
   AirportRef,
   ClimateProfile,
@@ -949,4 +950,26 @@ export async function airportCountries(codes: string[]): Promise<Map<string, str
     .select('iata country')
     .lean<Array<Pick<GeoAirportRecord, 'iata' | 'country'>>>();
   return new Map(rows.map((r) => [r.iata, r.country]));
+}
+
+// ---------- cached reads for the customer-facing endpoints (see ref-cache.ts) ----------
+
+/** getAirport for the apps: the airport and its team corrections, kept for a few minutes. */
+export function getAirportRef(iata: string): Promise<AirportView | null> {
+  const code = iata.toUpperCase();
+  return refCached(`airport:${code}`, () => getAirport(code));
+}
+
+/** resolveDestination for the apps: airport, country, climate and electrical in one cached read. */
+export function resolveDestinationRef(q: DestinationQuery): Promise<Resolved> {
+  return refCached(
+    `destination:${(q.airport ?? '').toUpperCase()}|${(q.country ?? '').toUpperCase()}`,
+    () => resolveDestination(q),
+  );
+}
+
+/** airportCountries for the apps. */
+export function airportCountriesRef(codes: string[]): Promise<Map<string, string>> {
+  const key = [...new Set(codes.map((c) => c.toUpperCase()))].sort().join(',');
+  return refCached(`countries:${key}`, () => airportCountries(codes));
 }

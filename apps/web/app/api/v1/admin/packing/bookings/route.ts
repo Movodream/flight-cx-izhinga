@@ -17,7 +17,7 @@ export const GET = route(async (ctx) => {
       return {
         bookingId: b.bookingId,
         tripKind: b.tripKind,
-        consent: b.consent.webCheckin,
+        consent: b.consent?.webCheckin ?? null,
         travellers: (first?.adults ?? 0) + (first?.children ?? 0) + (first?.infants ?? 0),
         legs: b.legs.map((l) => ({
           journeyLeg: l.journeyLeg,

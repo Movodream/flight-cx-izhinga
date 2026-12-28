@@ -1,4 +1,10 @@
-import { resolveDestination, storeFetchedClimate, type DestinationQuery } from '@izhinga/database';
+import {
+  clearRefCache,
+  resolveDestination,
+  resolveDestinationRef,
+  storeFetchedClimate,
+  type DestinationQuery,
+} from '@izhinga/database';
 import {
   enrichContext,
   type ContextValue,
@@ -123,11 +129,13 @@ export async function withGeography(
   context: TripContext,
   destination: DestinationQuery | undefined,
   now: Date,
+  /** Customer-facing calls read the reference data through a short cache; the dashboard reads live. */
+  cached = false,
 ): Promise<{ context: TripContext; report: GeoReport }> {
   try {
     const known = destination?.airport || destination?.country;
     const resolved = known
-      ? await resolveDestination(destination)
+      ? await (cached ? resolveDestinationRef : resolveDestination)(destination)
       : { refs: {}, trail: [] as string[] };
     const { refs } = resolved;
     let trail = resolved.trail;
@@ -151,6 +159,7 @@ export async function withGeography(
           );
           if (stored) {
             // Read it back through the normal path so the engine sees exactly what is stored.
+            if (cached) clearRefCache();
             const again = await resolveDestination(destination ?? { airport: airport.iata });
             if (again.refs.climate) {
               refs.climate = again.refs.climate;

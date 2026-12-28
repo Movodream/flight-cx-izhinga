@@ -463,7 +463,8 @@ export interface TimingFlightDto {
   /** The airline's rules as saved, so the screen and the list agree. */
   timing?: AirlineTiming;
   bookingId: string;
-  journeyLeg: 'ONWARD' | 'RETURN';
+  /** ONWARD, RETURN, or LEG_3 and up on a multi-city trip. */
+  journeyLeg: string;
   airline: string;
   airlineName?: string;
   flightNumber?: string;
@@ -476,8 +477,8 @@ export interface TimingFlightDto {
   international: boolean;
   /** The departure airport's UTC offset in minutes now, when its country has one zone. */
   airportOffsetMinutes: number | null;
-  /** The customer agreed to web check-in. */
-  consent: boolean;
+  /** The customer's answer on web check-in: yes, no, or null while the app has not sent it. */
+  consent: boolean | null;
   job?: {
     id: string;
     status: 'waiting' | 'completed' | 'cancelled';

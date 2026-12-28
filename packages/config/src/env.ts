@@ -40,6 +40,14 @@ const envSchema = z
     CHECKIN_PASS_RETENTION_DAYS: z.coerce.number().int().min(1).max(365).default(90),
     WEATHER_API_KEY: z.string().trim().min(8).optional(),
 
+    /**
+     * iZhinga hotel search (FLT-05). Both are off until set, so a fresh environment never reaches the
+     * live service by accident. The sign-in tokens are not here: they are renewed by the server and
+     * kept sealed in the database (see `npm run hotel:connect`).
+     */
+    HOTEL_AUTH_URL: z.url().optional(),
+    HOTEL_SEARCH_URL: z.url().optional(),
+
     /** Comma-separated origins allowed to call the customer packing API from a browser. */
     SESSION_TTL_HOURS: z.coerce.number().int().min(1).max(72).default(12),
     WORKER_HEALTH_PORT: z.coerce.number().int().min(1024).max(65535).default(4001),
@@ -68,6 +76,20 @@ const envSchema = z
         message: 'REDIS_URL and the S3 settings are required in staging or production',
       });
     }
+    if (Boolean(env.HOTEL_AUTH_URL) !== Boolean(env.HOTEL_SEARCH_URL)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['HOTEL_SEARCH_URL'],
+        message: 'HOTEL_AUTH_URL and HOTEL_SEARCH_URL must be set together',
+      });
+    }
+    if (env.HOTEL_AUTH_URL && !env.CHECKIN_DATA_KEY) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['CHECKIN_DATA_KEY'],
+        message: 'CHECKIN_DATA_KEY is required to keep the hotel search tokens sealed',
+      });
+    }
     if (env.APP_ENV === 'production' && env.NODE_ENV !== 'production') {
       ctx.addIssue({
         code: 'custom',
@@ -90,6 +112,12 @@ export function storageSettings(env: Env) {
     bucket: env.S3_BUCKET,
     forcePathStyle: env.S3_FORCE_PATH_STYLE,
   };
+}
+
+/** Hotel search endpoints when both are configured, otherwise undefined (feature unavailable). */
+export function hotelSearchSettings(env: Env) {
+  if (!env.HOTEL_AUTH_URL || !env.HOTEL_SEARCH_URL) return undefined;
+  return { authUrl: env.HOTEL_AUTH_URL.replace(/\/+$/, ''), searchUrl: env.HOTEL_SEARCH_URL };
 }
 
 export class EnvValidationError extends Error {

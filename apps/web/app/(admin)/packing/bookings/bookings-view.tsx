@@ -26,7 +26,7 @@ import { cn } from '@/lib/utils';
 interface Row {
   bookingId: string;
   tripKind: 'domestic' | 'international';
-  consent: boolean;
+  consent: boolean | null;
   travellers: number;
   legs: Array<{ journeyLeg: string; route: string; travelDate?: string; airlineCode: string }>;
   updatedAt: string;

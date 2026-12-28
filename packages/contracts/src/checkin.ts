@@ -265,7 +265,7 @@ export interface CheckinBookingDetailsDto {
   /** What the app sent about the booking, when this check-in came from the app. */
   trip?: {
     tripKind: 'domestic' | 'international';
-    journeyLeg: 'ONWARD' | 'RETURN';
+    journeyLeg: string;
     airlineName?: string;
     cabinClass?: string;
     flightStatus?: string;
@@ -273,7 +273,7 @@ export interface CheckinBookingDetailsDto {
     adults: number;
     children: number;
     infants: number;
-    consentAt: string;
+    consentAt?: string;
     timesSent: number;
   };
   flights?: Array<{
@@ -335,7 +335,7 @@ export interface CheckinJobDto {
 export interface DeclinedBookingDto {
   /** The app's booking id. */
   bookingId: string;
-  journeyLeg: 'ONWARD' | 'RETURN';
+  journeyLeg: string;
   customerName: string;
   airline: string;
   route?: string;

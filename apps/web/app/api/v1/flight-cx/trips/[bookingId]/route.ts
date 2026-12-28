@@ -84,7 +84,9 @@ export const GET = route(
 
       const passes = trip.passes.filter((p) => l.jobId && String(p.jobId) === String(l.jobId));
       return {
+        leg_no: l.legNo ?? 1,
         journey_leg: l.journeyLeg,
+        ...(l.baggage ? { baggage: l.baggage } : {}),
         route: l.route,
         ...(l.travelDate ? { travel_date: l.travelDate } : {}),
         airline_code: l.airlineCode,
@@ -153,14 +155,15 @@ export const GET = route(
     // A section that cannot be built right now is named, so the app can show the rest.
     let packing: PackingListDto | undefined;
     let hotels: unknown;
-    if (want.has('packing_list')) {
+    const cancelled = trip.booking.bookingStatus === 'cancelled';
+    if (want.has('packing_list') && !cancelled) {
       try {
         packing = (await packingListFor(trip.booking)) ?? undefined;
       } catch {
         unavailable.push('packing_list');
       }
     }
-    if (want.has('hotels')) {
+    if (want.has('hotels') && !cancelled) {
       try {
         hotels = (await hotelsFor(trip.booking)) ?? undefined;
       } catch {
@@ -170,8 +173,10 @@ export const GET = route(
 
     const body: TripStatusDto = {
       izhinga_booking_id: trip.booking.bookingId,
+      booking_status: trip.booking.bookingStatus ?? 'confirmed',
+      ...(trip.booking.tripType ? { trip_type: trip.booking.tripType } : {}),
       trip_kind: trip.booking.tripKind,
-      consent_web_checkin: trip.booking.consent.webCheckin,
+      consent_web_checkin: trip.booking.consent?.webCheckin ?? null,
       times_received: trip.booking.revision,
       ...(trip.booking.purgeAfter
         ? { data_kept_until: trip.booking.purgeAfter.toISOString() }

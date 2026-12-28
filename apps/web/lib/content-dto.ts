@@ -51,6 +51,9 @@ export function toAuditDto(r: {
   action: string;
   outcome: 'success' | 'failure';
   actor: string | null;
+  actorKind: 'admin' | 'app' | 'unknown';
+  target?: { type: string; id: string; name?: string };
+  detail?: Record<string, string | number | boolean>;
   requestId: string;
 }): AuditEntryDto {
   return { ...r, at: r.at.toISOString() };
