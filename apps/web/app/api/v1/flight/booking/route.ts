@@ -11,6 +11,7 @@ import { cancelFlightBooking, NotFoundError, storeFlightBooking } from '@izhinga
 import { ApiError, ok, readJson, route } from '@/lib/api';
 import { requireApiClient } from '@/lib/api-client-auth';
 import { checkinEligible, indiaToday, toIntakeLegs } from '@/lib/booking-intake';
+import { releaseTrackedFlights, trackBookingFlights } from '@/lib/flight-tracking';
 import { rateLimit } from '@/lib/rate-limit';
 import { getDataKey } from '@/lib/runtime';
 
@@ -32,6 +33,7 @@ export const POST = route(
     if (input.booking_status === 'cancelled') {
       try {
         const res = await cancelFlightBooking({ bookingId: input.izhinga_booking_id, ...actor });
+        await releaseTrackedFlights(input.izhinga_booking_id);
         return ok(
           ctx,
           {
@@ -69,6 +71,7 @@ export const POST = route(
 
     const today = indiaToday();
     const hotel = input.linked_hotel;
+    const intakeLegs = toIntakeLegs(trip.legs, key, input.izhinga_booking_id, today);
     const res = await storeFlightBooking({
       bookingId: input.izhinga_booking_id,
       bookingStatus: input.booking_status,
@@ -86,9 +89,15 @@ export const POST = route(
             },
           }
         : {}),
-      legs: toIntakeLegs(trip.legs, key, input.izhinga_booking_id, today),
+      legs: intakeLegs,
       ...actor,
     });
+    // The flights this booking sits on are linked after it is stored; a problem here never fails FLT-01.
+    await trackBookingFlights(
+      input.izhinga_booking_id,
+      intakeLegs.map((l) => ({ legNo: l.plain.legNo, segments: l.plain.segments })),
+      res.purgeAfter,
+    );
 
     return ok(
       ctx,

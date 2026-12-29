@@ -14,6 +14,10 @@ import { ensureMongo } from '@/lib/runtime';
 const querySchema = packingQuerySchema.extend({
   type: z.enum(['all', 'cafe', 'shop', 'place', 'lounge']).default('all'),
   limit: z.coerce.number().int().min(1).max(100).default(50),
+  /** Cafes serving any of these cuisines: ids or names, comma-separated. */
+  cuisine: z.string().trim().min(1).max(300).optional(),
+  /** Shops selling any of these categories: ids or names, comma-separated. */
+  shop_category: z.string().trim().min(1).max(300).optional(),
 });
 
 /**
@@ -39,7 +43,7 @@ export const GET = route(
     const countries = await airportCountriesRef(codes);
     const here = currentAirport(booking.legs, Date.now(), (c) => countries.get(c.toUpperCase()));
     if (!here) throw new ApiError(422, 'NO_FLIGHT', 'This booking has no flight.');
-    const body = await localGuruFor(here.iata, q.type, q.limit);
+    const body = await localGuruFor(here.iata, q.type, q.limit, q.cuisine, q.shop_category);
     if (!body) throw new ApiError(404, 'AIRPORT_NOT_FOUND', 'This airport is not in our data yet.');
     return ok(
       ctx,

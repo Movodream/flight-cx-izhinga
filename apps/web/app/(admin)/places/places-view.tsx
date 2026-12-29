@@ -15,13 +15,16 @@ import {
   Plus,
   Search,
   Tag,
+  Utensils,
   X,
   type LucideIcon,
 } from 'lucide-react';
 import {
   LOCAL_GURU_KINDS,
   PLACE_KINDS,
+  SHOP_CATEGORY_OTHER,
   PLACE_STATUSES,
+  type CuisineDto,
   type PagedResult,
   type PlaceDto,
   type PlaceImageDto,
@@ -63,6 +66,8 @@ import { PlaceDeleteDialog, PlaceViewDialog } from './place-dialogs';
 import { KIND_ICON, KIND_TINT } from './place-meta';
 import { PlaceTable } from './place-table';
 import { AddAirportDialog } from './airport-dialog';
+import { CuisinePicker } from './cuisine-picker';
+import { ShopCategoryPicker } from './shop-category-picker';
 import { KindPicker } from './place-pickers';
 import { PlacePhotos, uploadPlacePhoto } from './place-photos';
 import { KIND_LABEL, KIND_LABEL_PLURAL, STATUS_LABEL } from '@/lib/labels';
@@ -81,6 +86,10 @@ type Form = {
   zone: string;
   priceTier: string;
   category: string;
+  cuisines: string[];
+  rating: string;
+  shopCategories: string[];
+  shopCategoryOther: string;
   averageSpendInr: string;
   signatureItem: string;
   hoursNote: string;
@@ -105,6 +114,10 @@ const blank = (kind: PlaceKind): Form => ({
   zone: '',
   priceTier: '',
   category: '',
+  cuisines: [],
+  rating: '',
+  shopCategories: [],
+  shopCategoryOther: '',
   averageSpendInr: '',
   signatureItem: '',
   hoursNote: '',
@@ -129,6 +142,10 @@ const fromDto = (p: PlaceDto): Form => ({
   zone: p.zone ?? '',
   priceTier: p.priceTier ?? '',
   category: p.category ?? '',
+  cuisines: p.cuisines ?? [],
+  rating: p.rating === undefined ? '' : p.rating.toFixed(1),
+  shopCategories: p.shopCategories ?? [],
+  shopCategoryOther: p.shopCategoryOther ?? '',
   averageSpendInr: p.averageSpendInr === undefined ? '' : String(p.averageSpendInr),
   signatureItem: p.signatureItem ?? '',
   hoursNote: p.hoursNote ?? '',
@@ -156,6 +173,19 @@ function toPayload(f: Form) {
     zone: f.zone.trim(),
     ...(f.kind === 'hotel' && f.priceTier ? { priceTier: f.priceTier } : {}),
     category: f.category.trim(),
+    // Cuisines belong to cafes; rating to cafes and shops. An empty list clears on an edit.
+    ...(f.kind === 'cafe' ? { cuisines: f.cuisines } : {}),
+    ...((f.kind === 'cafe' || f.kind === 'shop') && f.rating.trim()
+      ? { rating: Number(f.rating) }
+      : {}),
+    ...(f.kind === 'shop'
+      ? {
+          shopCategories: f.shopCategories,
+          shopCategoryOther: f.shopCategories.includes(SHOP_CATEGORY_OTHER)
+            ? f.shopCategoryOther.trim()
+            : '',
+        }
+      : {}),
     ...(f.averageSpendInr.trim() ? { averageSpendInr: Number(f.averageSpendInr) } : {}),
     signatureItem: f.signatureItem.trim(),
     hoursNote: f.hoursNote.trim(),
@@ -573,6 +603,8 @@ function PlaceDrawer({
   const [airportsBusy, setAirportsBusy] = useState(false);
   const [images, setImages] = useState<PlaceImageDto[]>(place?.images ?? []);
   const [pending, setPending] = useState<File[]>([]);
+  const [cuisineOptions, setCuisineOptions] = useState<CuisineDto[]>([]);
+  const [cuisinesFailed, setCuisinesFailed] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   const formRef = useRef<HTMLFormElement>(null);
 
@@ -583,6 +615,15 @@ function PlaceDrawer({
       .then((r) => setCountries(r.countries.map(({ code, name }) => ({ code, name }))))
       .catch(() => undefined);
   }, []);
+
+  // The cuisine list is needed only for a cafe, and is loaded once.
+  const isCafe = form.kind === 'cafe';
+  useEffect(() => {
+    if (!isCafe || cuisineOptions.length > 0) return;
+    apiFetch<{ cuisines: CuisineDto[] }>('/api/v1/admin/cuisines')
+      .then((r) => setCuisineOptions(r.cuisines))
+      .catch(() => setCuisinesFailed(true));
+  }, [isCafe, cuisineOptions.length]);
 
   const [cities, setCities] = useState<string[]>([]);
   const [citiesBusy, setCitiesBusy] = useState(false);
@@ -726,6 +767,24 @@ function PlaceDrawer({
     })),
   ];
   const isShop = form.kind === 'shop';
+  const ratingField = (
+    <div className="max-w-48">
+      <Field label="Rating" hint="From 0.0 to 10.0, for example 8.5" error={errors.rating}>
+        {({ id, describedBy, invalid }) => (
+          <Input
+            id={id}
+            aria-describedby={describedBy}
+            aria-invalid={invalid}
+            inputMode="decimal"
+            placeholder="8.5"
+            maxLength={4}
+            value={form.rating}
+            onChange={(e) => set('rating', e.target.value.replace(/[^0-9.]/g, ''))}
+          />
+        )}
+      </Field>
+    </div>
+  );
   const HeaderIcon = KIND_ICON[form.kind];
   return (
     <Sheet open onOpenChange={(open) => !open && onClose()}>
@@ -1011,6 +1070,85 @@ function PlaceDrawer({
                 </Field>
               )}
             </Section>
+            {isCafe && (
+              <Section
+                icon={Utensils}
+                title="Cuisines and rating"
+                hint="Link this cafe to the cuisines it serves, and give it a rating"
+              >
+                <Field
+                  label="Cuisines"
+                  hint="Choose as many as apply. Not in the list? Use Add another cuisine"
+                  error={
+                    errors.cuisines ??
+                    (cuisinesFailed
+                      ? 'The cuisine list could not load. Reopen this form.'
+                      : undefined)
+                  }
+                >
+                  {({ id, describedBy, invalid }) => (
+                    <CuisinePicker
+                      id={id}
+                      describedBy={describedBy}
+                      invalid={invalid}
+                      value={form.cuisines}
+                      options={cuisineOptions}
+                      onChange={(codes) => set('cuisines', codes)}
+                      onAdded={(c) =>
+                        setCuisineOptions((list) =>
+                          list.some((x) => x.code === c.code) ? list : [...list, c],
+                        )
+                      }
+                    />
+                  )}
+                </Field>
+                {ratingField}
+              </Section>
+            )}
+            {isShop && (
+              <Section
+                icon={Tag}
+                title="Shop categories and rating"
+                hint="What this shop sells, and your rating of it"
+              >
+                <Field
+                  label="Categories"
+                  hint="Nothing fits? Choose Others and type it"
+                  error={errors.shopCategories}
+                >
+                  {({ id, describedBy, invalid }) => (
+                    <ShopCategoryPicker
+                      id={id}
+                      describedBy={describedBy}
+                      invalid={invalid}
+                      value={form.shopCategories}
+                      onChange={(codes) => set('shopCategories', codes)}
+                    />
+                  )}
+                </Field>
+                {form.shopCategories.includes(SHOP_CATEGORY_OTHER) && (
+                  <Field
+                    label="Other category"
+                    hint="What else does this shop sell? Up to 80 characters"
+                    error={errors.shopCategoryOther}
+                  >
+                    {({ id, describedBy, invalid }) => (
+                      <Input
+                        id={id}
+                        aria-describedby={describedBy}
+                        aria-invalid={invalid}
+                        maxLength={80}
+                        autoFocus
+                        placeholder="For example, Cricket merchandise"
+                        value={form.shopCategoryOther}
+                        onChange={(e) => set('shopCategoryOther', e.target.value)}
+                      />
+                    )}
+                  </Field>
+                )}
+                {ratingField}
+              </Section>
+            )}
             <Section icon={Compass} title="Local Guru" hint="Your team’s first-hand advice">
               <Field
                 label={

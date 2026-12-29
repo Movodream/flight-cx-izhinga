@@ -203,3 +203,42 @@ export {
 export type { HotelCredentialInput } from './repositories/hotel-credential';
 export type { HotelCredentialRecord, HotelCredentialStatus } from './models/hotel-credential';
 export { clearRefCache } from './ref-cache';
+export type { FlightInstanceRecord, TrackingEnvironment } from './models/flight-instance';
+export type { FlightMonitoringRecord } from './models/flight-monitoring';
+export type { FlightStatusSnapshotRecord } from './models/flight-status-snapshot';
+export {
+  MAX_RETRIES as FLIGHT_MAX_RETRIES,
+  applyToSnapshot,
+  claimDueChecks,
+  claimInboxEvent,
+  claimRegistration,
+  countInbox,
+  failMonitoring,
+  finishInboxEvent,
+  getFlight,
+  linkBookingFlights,
+  listActivationCandidates,
+  listReleasable,
+  markMonitoring,
+  readBookingFlightStatus,
+  releaseBookingFlights,
+  resolveEventFlight,
+  setProviderFlightId,
+  storeInboxEvent,
+} from './repositories/flight-tracking';
+export type { DesiredSegment, FlightStatusRow } from './repositories/flight-tracking';
+// The flight tracking collections, read directly by the acceptance runner (npm run flight:check).
+export { FlightInstanceModel } from './models/flight-instance';
+export { BookingFlightLinkModel } from './models/booking-flight-link';
+export { FlightStatusSnapshotModel } from './models/flight-status-snapshot';
+export { FlightMonitoringModel } from './models/flight-monitoring';
+export { FlightEventInboxModel } from './models/flight-event-inbox';
+export type { CuisineGroup } from './models/cuisine';
+export {
+  addCustomCuisine,
+  cuisineMapRef,
+  listCuisines,
+  seedCuisineMaster,
+  unknownCuisineCodes,
+} from './repositories/cuisines';
+export type { CuisineItem } from './repositories/cuisines';

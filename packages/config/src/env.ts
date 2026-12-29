@@ -48,6 +48,22 @@ const envSchema = z
     HOTEL_AUTH_URL: z.url().optional(),
     HOTEL_SEARCH_URL: z.url().optional(),
 
+    /**
+     * Flight tracking (FLT-06, FLT-07). The provider is "mock" until Cirium access is granted and its
+     * real responses are checked. Monitoring is off by default. The mock provider and its test
+     * signature are refused when APP_ENV is production.
+     */
+    FLIGHT_PROVIDER: z.enum(['mock', 'cirium']).default('mock'),
+    FLIGHT_MONITORING_ENABLED: booleanString,
+    FLIGHT_TRACKING_WINDOW_HOURS: z.coerce.number().int().min(1).max(168).default(48),
+    FLIGHT_RECONCILE_INTERVAL_MIN: z.coerce.number().int().min(1).max(1440).default(30),
+    /** A snapshot not checked for this long is shown as STALE. */
+    FLIGHT_STALE_MINUTES: z.coerce.number().int().min(5).max(1440).default(90),
+    /** A departure later than this many minutes is shown as DELAYED. */
+    FLIGHT_DELAY_THRESHOLD_MIN: z.coerce.number().int().min(1).max(240).default(15),
+    /** Signs mock webhook events for local and staging tests only. */
+    FLIGHT_MOCK_WEBHOOK_SECRET: z.string().min(16).optional(),
+
     /** Comma-separated origins allowed to call the customer packing API from a browser. */
     SESSION_TTL_HOURS: z.coerce.number().int().min(1).max(72).default(12),
     WORKER_HEALTH_PORT: z.coerce.number().int().min(1024).max(65535).default(4001),
@@ -88,6 +104,25 @@ const envSchema = z
         code: 'custom',
         path: ['CHECKIN_DATA_KEY'],
         message: 'CHECKIN_DATA_KEY is required to keep the hotel search tokens sealed',
+      });
+    }
+    if (
+      env.APP_ENV === 'production' &&
+      env.FLIGHT_PROVIDER === 'mock' &&
+      env.FLIGHT_MONITORING_ENABLED
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['FLIGHT_PROVIDER'],
+        message:
+          'the mock flight provider cannot be used for monitoring when APP_ENV is production',
+      });
+    }
+    if (env.APP_ENV === 'production' && env.FLIGHT_MOCK_WEBHOOK_SECRET) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['FLIGHT_MOCK_WEBHOOK_SECRET'],
+        message: 'the mock webhook secret is refused when APP_ENV is production',
       });
     }
     if (env.APP_ENV === 'production' && env.NODE_ENV !== 'production') {

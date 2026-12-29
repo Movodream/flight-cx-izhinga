@@ -41,6 +41,8 @@ const PLACE_OPTIONAL_KEYS = [
   'zone',
   'priceTier',
   'category',
+  'rating',
+  'shopCategoryOther',
   'averageSpendInr',
   'signatureItem',
   'hoursNote',
@@ -114,6 +116,15 @@ function applyPlace(doc: InstanceType<typeof PlaceModel>, fields: PlaceFields) {
     dedupeKey: placeKey(fields),
   });
   for (const key of PLACE_OPTIONAL_KEYS) doc.set(key, fields[key]);
+  doc.set(
+    'shopCategories',
+    fields.kind === 'shop' && fields.shopCategories?.length ? fields.shopCategories : undefined,
+  );
+  // Cuisines belong to cafes: any other kind keeps none.
+  doc.set(
+    'cuisines',
+    fields.kind === 'cafe' && fields.cuisines?.length ? fields.cuisines : undefined,
+  );
   // Only an explicit "in the city" is stored; anything else means inside the airport.
   doc.set('inAirport', fields.inAirport === false ? false : undefined);
 }
@@ -469,12 +480,22 @@ export async function listLocalGuruPlaces(
   city: string | undefined,
   kinds: Array<PlaceRecord['kind']>,
   limit: number,
+  /** Cafes serving at least one of these cuisine codes. Applied before the limit. */
+  cuisines?: string[],
+  /** Shops selling at least one of these category codes. Applied before the limit. */
+  shopCategories?: string[],
 ): Promise<PlaceRecord[]> {
   const code = airportCode.toUpperCase();
   // An exact, case-insensitive match served by the collated indexes on the place model.
   const or: Array<Record<string, unknown>> = [{ airportCode: code }];
   if (city) or.push({ city });
-  const rows = await PlaceModel.find({ kind: { $in: kinds }, status: 'published', $or: or })
+  const rows = await PlaceModel.find({
+    kind: { $in: kinds },
+    status: 'published',
+    $or: or,
+    ...(cuisines?.length ? { cuisines: { $in: cuisines } } : {}),
+    ...(shopCategories?.length ? { shopCategories: { $in: shopCategories } } : {}),
+  })
     .collation(CI)
     .sort({ verifiedOn: -1, name: 1 })
     .limit(limit)

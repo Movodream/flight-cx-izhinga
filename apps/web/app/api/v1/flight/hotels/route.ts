@@ -83,7 +83,12 @@ export const GET = route(
 
     const found = await destinationsForAirport(stop.iata);
     if (!found.city || found.destinations.length === 0) return empty('no_destinations');
-    const city = { name: found.city, ...base.city };
+    // city_code is the hotel city code used for the search; left out when the city has none yet.
+    const city = {
+      name: found.city,
+      ...(found.hotelCityCode ? { city_code: found.hotelCityCode } : {}),
+      ...base.city,
+    };
     // The destinations are still listed when no hotels are offered, so the app can show them.
     const listedOnly = found.destinations.map((d) => ({
       id: d.id,

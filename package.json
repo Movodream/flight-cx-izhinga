@@ -27,7 +27,8 @@
     "storage:setup": "tsx scripts/storage-setup.ts",
     "geo:import": "tsx scripts/import-geography.ts",
     "seed:admin": "tsx scripts/seed-admin.ts",
-    "hotel:connect": "tsx scripts/hotel-connect.ts"
+    "hotel:connect": "tsx scripts/hotel-connect.ts",
+    "flight:check": "tsx scripts/flight-check.ts"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

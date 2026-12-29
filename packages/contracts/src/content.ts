@@ -74,6 +74,35 @@ export const placeInputSchema = z
     priceTier: z.enum(PRICE_TIERS).optional(),
     /** Cuisine for cafés, category for places of interest. */
     category: optionalText(80),
+    /** Cafes only: codes from the cuisine list. */
+    cuisines: z
+      .array(
+        z
+          .string()
+          .trim()
+          .regex(/^CU[IX]\d{3,}$/, 'Choose cuisines from the list'),
+      )
+      .max(12, 'Choose up to 12 cuisines')
+      .optional(),
+    /** Shops only: codes from the shop category list. */
+    shopCategories: z
+      .array(
+        z
+          .string()
+          .trim()
+          .regex(/^SHOP\d{3}$/, 'Choose categories from the list'),
+      )
+      .max(10, 'Choose up to 10 categories')
+      .optional(),
+    /** Shops only: what the shop sells, in the team's words, when "Others" is chosen. */
+    shopCategoryOther: optionalText(80),
+    /** Cafes and shops: the team's rating from 0.0 to 10.0, one decimal. */
+    rating: z
+      .number()
+      .min(0, 'Rating is from 0.0 to 10.0')
+      .max(10, 'Rating is from 0.0 to 10.0')
+      .refine((v) => Math.abs(v * 10 - Math.round(v * 10)) < 1e-9, 'Use one decimal, like 8.5')
+      .optional(),
     averageSpendInr: z.number().int().min(0).max(100000).optional(),
     signatureItem: optionalText(120),
     hoursNote: optionalText(120),
@@ -87,6 +116,38 @@ export const placeInputSchema = z
   .refine((v) => v.kind === 'hotel' || v.priceTier === undefined, {
     path: ['priceTier'],
     message: 'Price tier applies to hotels only',
+  })
+  .refine((v) => v.kind === 'shop' || (v.shopCategories === undefined && !v.shopCategoryOther), {
+    path: ['shopCategories'],
+    message: 'Shop categories apply to shops only',
+  })
+  .refine((v) => new Set(v.shopCategories ?? []).size === (v.shopCategories ?? []).length, {
+    path: ['shopCategories'],
+    message: 'A category is listed twice',
+  })
+  .refine((v) => (v.shopCategories ?? []).every((c) => SHOP_CATEGORIES.some((x) => x.code === c)), {
+    path: ['shopCategories'],
+    message: 'Choose categories from the list',
+  })
+  .refine(
+    (v) => !(v.shopCategories ?? []).includes(SHOP_CATEGORY_OTHER) || Boolean(v.shopCategoryOther),
+    { path: ['shopCategoryOther'], message: 'Type the category, since you chose Others' },
+  )
+  .refine((v) => !v.shopCategoryOther || (v.shopCategories ?? []).includes(SHOP_CATEGORY_OTHER), {
+    path: ['shopCategoryOther'],
+    message: 'Choose Others to type your own category',
+  })
+  .refine((v) => v.kind === 'cafe' || v.cuisines === undefined, {
+    path: ['cuisines'],
+    message: 'Cuisines apply to cafes only',
+  })
+  .refine((v) => v.kind === 'cafe' || v.kind === 'shop' || v.rating === undefined, {
+    path: ['rating'],
+    message: 'Rating applies to cafes and shops only',
+  })
+  .refine((v) => new Set(v.cuisines ?? []).size === (v.cuisines ?? []).length, {
+    path: ['cuisines'],
+    message: 'A cuisine is listed twice',
   })
   .refine((v) => (v.latitude === undefined) === (v.longitude === undefined), {
     path: ['latitude'],
@@ -165,6 +226,10 @@ export interface PlaceDto {
   zone?: string;
   priceTier?: PriceTier;
   category?: string;
+  cuisines?: string[];
+  rating?: number;
+  shopCategories?: string[];
+  shopCategoryOther?: string;
   averageSpendInr?: number;
   signatureItem?: string;
   hoursNote?: string;
@@ -227,4 +292,119 @@ export interface OverviewDto {
     redis: 'configured' | 'not_configured';
     storage: 'configured' | 'not_configured';
   };
+}
+
+// ---------- cuisines (the list a cafe is linked to) ----------
+
+export const CUISINE_GROUPS = ['Indian', 'International', 'Other'] as const;
+
+export const cuisineInputSchema = z.object({
+  name: z
+    .string()
+    .trim()
+    .min(2, 'Enter the cuisine name')
+    .max(60)
+    .regex(/^[\p{L}\p{N}][\p{L}\p{N} &'./-]*$/u, 'Use letters, numbers and spaces'),
+  group: z.enum(CUISINE_GROUPS).default('Other'),
+});
+
+export interface CuisineDto {
+  code: string;
+  name: string;
+  group: (typeof CUISINE_GROUPS)[number];
+  /** True for a cuisine the team added; false for one from the master sheet. */
+  custom: boolean;
+}
+
+// ---------- shop categories (the list a shop is linked to) ----------
+
+/** Code of the "Others" entry: choosing it asks for the category in the team's own words. */
+export const SHOP_CATEGORY_OTHER = 'SHOP038';
+
+/** The airport shop category master (source: the iZhinga Airport Shop Category Master sheet). */
+export const SHOP_CATEGORIES: ReadonlyArray<{ code: string; name: string; products: string }> = [
+  { code: 'SHOP001', name: 'Clothing & Apparel', products: 'Branded and casual wear' },
+  { code: 'SHOP002', name: 'Ethnic & Traditional Wear', products: 'Kurtas, sarees, Punjabi suits' },
+  { code: 'SHOP003', name: 'Fashion Accessories', products: 'Belts, wallets, scarves, socks' },
+  { code: 'SHOP004', name: 'Footwear', products: 'Shoes, sandals, slippers' },
+  { code: 'SHOP005', name: 'Jewellery', products: 'Gold, silver, fashion jewellery' },
+  { code: 'SHOP006', name: 'Watches', products: 'Wristwatches, luxury watches' },
+  { code: 'SHOP007', name: 'Eyewear', products: 'Sunglasses, spectacles' },
+  {
+    code: 'SHOP008',
+    name: 'Handbags & Leather Goods',
+    products: 'Purses, handbags, leather accessories',
+  },
+  { code: 'SHOP009', name: 'Luggage & Travel Bags', products: 'Suitcases, backpacks' },
+  { code: 'SHOP010', name: 'Travel Essentials', products: 'Neck pillows, luggage locks, adapters' },
+  { code: 'SHOP011', name: 'Electronics & Gadgets', products: 'Headphones, electronic devices' },
+  { code: 'SHOP012', name: 'Mobile Accessories', products: 'Chargers, cables, power banks' },
+  { code: 'SHOP013', name: 'Books & Magazines', products: 'Books, newspapers, magazines' },
+  { code: 'SHOP014', name: 'Stationery', products: 'Pens, notebooks, stationery sets' },
+  { code: 'SHOP015', name: 'Toys & Games', products: "Children's toys, puzzles" },
+  { code: 'SHOP016', name: 'Gifts & Souvenirs', products: 'Magnets, keychains, memorabilia' },
+  { code: 'SHOP017', name: 'Handicrafts', products: 'Regional crafts, handmade products' },
+  {
+    code: 'SHOP018',
+    name: 'Handloom & Textiles',
+    products: 'Shawls, phulkari, silk, regional fabrics',
+  },
+  {
+    code: 'SHOP019',
+    name: 'Art & Home Décor',
+    products: 'Decorative products, paintings, sculptures',
+  },
+  {
+    code: 'SHOP020',
+    name: 'Religious & Spiritual Products',
+    products: 'Idols, prayer accessories',
+  },
+  { code: 'SHOP021', name: 'Perfumes & Fragrances', products: 'Perfumes, colognes' },
+  { code: 'SHOP022', name: 'Beauty & Cosmetics', products: 'Makeup, skincare products' },
+  { code: 'SHOP023', name: 'Personal Care & Grooming', products: 'Toiletries, grooming products' },
+  {
+    code: 'SHOP024',
+    name: 'Ayurveda & Herbal Products',
+    products: 'Herbal personal care products',
+  },
+  { code: 'SHOP025', name: 'Pharmacy & Healthcare', products: 'Medicines, first-aid products' },
+  { code: 'SHOP026', name: 'Chocolates & Confectionery', products: 'Chocolates, candies' },
+  { code: 'SHOP027', name: 'Indian Sweets & Namkeen', products: 'Mithai, regional savoury snacks' },
+  {
+    code: 'SHOP028',
+    name: 'Packaged Food & Snacks',
+    products: 'Biscuits, chips, ready-to-eat products',
+  },
+  { code: 'SHOP029', name: 'Dry Fruits & Nuts', products: 'Dry fruit packs, nuts' },
+  { code: 'SHOP030', name: 'Tea & Coffee Products', products: 'Packaged tea, coffee beans' },
+  {
+    code: 'SHOP031',
+    name: 'Spices & Regional Food Products',
+    products: 'Spices, pickles, local packaged specialties',
+  },
+  { code: 'SHOP032', name: 'Liquor', products: 'Alcoholic beverages' },
+  { code: 'SHOP033', name: 'Tobacco & Cigars', products: 'Tobacco products' },
+  {
+    code: 'SHOP034',
+    name: 'Convenience Store',
+    products: 'Everyday essentials, mixed merchandise',
+  },
+  {
+    code: 'SHOP035',
+    name: "Baby & Kids' Products",
+    products: "Baby care items, children's accessories",
+  },
+  { code: 'SHOP036', name: 'Duty-Free Store', products: 'Multi-category duty-free merchandise' },
+  {
+    code: 'SHOP037',
+    name: 'Multi-Category Retail Store',
+    products: 'Stores covering several product categories',
+  },
+  { code: 'SHOP038', name: 'Others', products: 'Shops not covered by the above options' },
+];
+
+export interface ShopCategoryDto {
+  code: string;
+  name: string;
+  products: string;
 }

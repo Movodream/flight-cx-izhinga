@@ -17,6 +17,12 @@ import {
   GeoElectricalModel,
   GeoSubdivisionModel,
 } from './models/geography';
+import { BookingFlightLinkModel } from './models/booking-flight-link';
+import { CuisineModel } from './models/cuisine';
+import { FlightEventInboxModel } from './models/flight-event-inbox';
+import { FlightInstanceModel } from './models/flight-instance';
+import { FlightMonitoringModel } from './models/flight-monitoring';
+import { FlightStatusSnapshotModel } from './models/flight-status-snapshot';
 import { PlaceModel } from './models/place';
 import { HotelCredentialModel } from './models/hotel-credential';
 import { PopularDestinationModel } from './models/popular-destination';
@@ -45,6 +51,12 @@ export async function ensureIndexes(): Promise<string[]> {
     GeoAirportModel,
     GeoClimateModel,
     GeoElectricalModel,
+    FlightInstanceModel,
+    BookingFlightLinkModel,
+    FlightStatusSnapshotModel,
+    FlightMonitoringModel,
+    FlightEventInboxModel,
+    CuisineModel,
   ];
   for (const model of models) await model.createIndexes();
   return models.map((m) => m.modelName);

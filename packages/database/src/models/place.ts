@@ -24,6 +24,14 @@ export interface PlaceRecord {
   zone?: string;
   priceTier?: 'budget' | 'balanced' | 'premium';
   category?: string;
+  /** Cafes only: codes from the cuisine list, in the order the team chose them. */
+  cuisines?: string[];
+  /** Cafes only: the team's rating, 0.0 to 10.0 with one decimal. */
+  rating?: number;
+  /** Shops only: codes from the shop category list. */
+  shopCategories?: string[];
+  /** Shops only: the category in the team's words, when Others is chosen. */
+  shopCategoryOther?: string;
   averageSpendInr?: number;
   signatureItem?: string;
   hoursNote?: string;
@@ -56,6 +64,10 @@ const schema = new Schema(
     zone: String,
     priceTier: { type: String, enum: ['budget', 'balanced', 'premium'] },
     category: String,
+    cuisines: [String],
+    rating: Number,
+    shopCategories: [String],
+    shopCategoryOther: String,
     averageSpendInr: Number,
     signatureItem: String,
     hoursNote: String,

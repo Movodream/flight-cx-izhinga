@@ -1,8 +1,13 @@
 'use client';
 
-import type { PlaceDto } from '@izhinga/contracts';
+import {
+  SHOP_CATEGORIES,
+  SHOP_CATEGORY_OTHER,
+  type CuisineDto,
+  type PlaceDto,
+} from '@izhinga/contracts';
 import { Ban, Check, Compass, LoaderCircle, MapPin, Pencil, Plane, Trash2 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -66,6 +71,19 @@ export function PlaceViewDialog({
 }) {
   const Icon = KIND_ICON[p.kind];
   const isShop = p.kind === 'shop';
+  // Cuisine names come from the shared list; the place only holds their codes.
+  const [cuisineNames, setCuisineNames] = useState<string[]>([]);
+  useEffect(() => {
+    if (p.kind !== 'cafe' || !p.cuisines?.length) return;
+    apiFetch<{ cuisines: CuisineDto[] }>('/api/v1/admin/cuisines')
+      .then((r) => {
+        const byCode = new Map(r.cuisines.map((c) => [c.code, c.name]));
+        setCuisineNames(
+          (p.cuisines ?? []).map((c) => byCode.get(c)).filter((n): n is string => Boolean(n)),
+        );
+      })
+      .catch(() => undefined);
+  }, [p.kind, p.cuisines]);
   const where = [p.locality, p.city].filter(Boolean).join(', ');
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
@@ -132,6 +150,32 @@ export function PlaceViewDialog({
             <>
               <dt className="text-muted-foreground">Terminal or zone</dt>
               <dd>{p.zone}</dd>
+            </>
+          )}
+          {p.rating !== undefined && (
+            <>
+              <dt className="text-muted-foreground">Rating</dt>
+              <dd className="tabular-nums">{p.rating.toFixed(1)} / 10</dd>
+            </>
+          )}
+          {p.kind === 'shop' && p.shopCategories && p.shopCategories.length > 0 && (
+            <>
+              <dt className="text-muted-foreground">Categories</dt>
+              <dd>
+                {p.shopCategories
+                  .map((c) =>
+                    c === SHOP_CATEGORY_OTHER && p.shopCategoryOther
+                      ? `Others: ${p.shopCategoryOther}`
+                      : (SHOP_CATEGORIES.find((x) => x.code === c)?.name ?? c),
+                  )
+                  .join(', ')}
+              </dd>
+            </>
+          )}
+          {cuisineNames.length > 0 && (
+            <>
+              <dt className="text-muted-foreground">Cuisines</dt>
+              <dd>{cuisineNames.join(', ')}</dd>
             </>
           )}
           <dt className="text-muted-foreground">Last verified</dt>

@@ -2,10 +2,10 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 import { placeUpdateSchema } from '@izhinga/contracts';
-import { deletePlace, updatePlace, type PlaceFields } from '@izhinga/database';
+import { deletePlace, unknownCuisineCodes, updatePlace, type PlaceFields } from '@izhinga/database';
 import { deleteObject } from '@izhinga/storage';
 import { Types } from 'mongoose';
-import { idParam, noContent, ok, readJson, route } from '@/lib/api';
+import { ApiError, idParam, noContent, ok, readJson, route } from '@/lib/api';
 import { requireAdmin } from '@/lib/auth';
 import { toPlaceDto } from '@/lib/content-dto';
 import { withImages } from '@/lib/place-images';
@@ -16,6 +16,9 @@ export const PUT = route(async (ctx) => {
   const id = idParam(ctx);
   const { expectedVersion, ...input } = await readJson(ctx.req, placeUpdateSchema);
   await ensureMongo();
+  if ((await unknownCuisineCodes(input.cuisines ?? [])).length > 0) {
+    throw new ApiError(422, 'UNKNOWN_CUISINE', 'Choose cuisines from the list.');
+  }
   const updated = await updatePlace(id, input as PlaceFields, expectedVersion, {
     actorId: new Types.ObjectId(admin.id),
     requestId: ctx.requestId,

@@ -5,6 +5,7 @@ import { createLogger, type CheckMap } from '@izhinga/observability';
 import { createRedisConnection, pingRedis } from '@izhinga/queues';
 import { bucketPinger, createStorageClient } from '@izhinga/storage';
 import { startHotelTokenKeepAlive } from './hotel/token-keepalive';
+import { startFlightTracking } from './tracking/flight-tracking';
 import { startBookingRetention } from './storage/booking-retention';
 import { startPassRetention } from './storage/retention';
 import { startHealthServer } from './health-server';
@@ -50,6 +51,9 @@ const bookingRetention = startBookingRetention({ log, s3, bucket: storage?.bucke
 // The hotel search sign-in is renewed before it expires (only when the hotel search is configured).
 const hotelKeepAlive = startHotelTokenKeepAlive({ env, log });
 
+// Flight status monitoring (FLT-06, FLT-07). Off until FLIGHT_MONITORING_ENABLED is true.
+const flightTracking = startFlightTracking({ env, log });
+
 async function shutdown(signal: string): Promise<void> {
   if (shuttingDown) return;
   shuttingDown = true;
@@ -59,6 +63,7 @@ async function shutdown(signal: string): Promise<void> {
   retention?.stop();
   bookingRetention.stop();
   hotelKeepAlive?.stop();
+  flightTracking?.stop();
   await new Promise<void>((resolve) => server.close(() => resolve()));
   await redis?.quit().catch(() => undefined);
   s3?.destroy();
