@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import tzlookup from 'tz-lookup';
 
 const HAS_ZONE = /(Z|[+-]\d{2}:?\d{2})$/i;
 
@@ -31,10 +32,35 @@ export function minuteKey(value: string): string | null {
   return m ? `${m[1]}T${m[2] ?? '00:00'}` : null;
 }
 
+/**
+ * The airport's own wall-clock minute, "YYYY-MM-DDTHH:mm". This is what a provider calls the local
+ * departure date. A time with no zone already is local. A time with a zone (a "Z" or an offset) is
+ * converted with the airport's IANA zone, so 23:30Z on 31 Dec becomes 05:00 on 1 Jan in Delhi. With
+ * no airport zone known, an explicit offset keeps its own digits (the sender's local time); a bare
+ * "Z" can only be read as UTC, and `localToUtc` already reports that as an unverified basis.
+ */
+export function localMinuteKey(value: string, zone?: string): string | null {
+  const s = value.trim().replace(' ', 'T');
+  if (!HAS_ZONE.test(s)) return minuteKey(s);
+  const t = Date.parse(s);
+  if (!Number.isFinite(t)) return null;
+  if (zone) {
+    try {
+      const off = zoneOffsetMs(t, zone);
+      return new Date(t + off).toISOString().slice(0, 16);
+    } catch {
+      /* fall through to the sender's digits */
+    }
+  }
+  if (/Z$/i.test(s)) return new Date(t).toISOString().slice(0, 16);
+  const m = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})/.exec(s);
+  return m ? `${m[1]}T${m[2]}` : null;
+}
+
 /** The stable id of a flight: carrier, number, route and booked local departure. */
-export function flightUidOf(seg: SegmentLike): string | null {
+export function flightUidOf(seg: SegmentLike, zone?: string): string | null {
   const { carrier, number } = normaliseFlight(seg.airline, seg.flightNumber);
-  const dep = minuteKey(seg.departs);
+  const dep = localMinuteKey(seg.departs, zone);
   if (!carrier || !number || !seg.from || !seg.to || !dep) return null;
   const raw = `${carrier}|${number}|${seg.from.toUpperCase()}|${seg.to.toUpperCase()}|${dep}`;
   return `FL-${createHash('sha256').update(raw).digest('hex').slice(0, 20)}`;
@@ -86,8 +112,36 @@ function zoneOffsetMs(utcMs: number, zone: string): number {
   return Date.UTC(g('year'), g('month') - 1, g('day'), g('hour'), g('minute'), g('second')) - utcMs;
 }
 
-/** Airport zones we are sure of. Any other airport stays "assumed_utc" until a zone table exists. */
-const ZONE_BY_COUNTRY: Record<string, string> = { IN: 'Asia/Kolkata' };
-export function zoneForCountry(country: string | undefined): string | undefined {
-  return country ? ZONE_BY_COUNTRY[country.toUpperCase()] : undefined;
+/**
+ * The IANA time zone of an airport, from where it is. India is one zone. Anywhere else the zone
+ * comes from the airport's coordinates (an offline lookup, no network). If the place cannot be
+ * resolved the answer is "no zone", and the time stays marked as assumed rather than guessed.
+ */
+export function zoneForAirport(p: {
+  country?: string | undefined;
+  latitude?: number | undefined;
+  longitude?: number | undefined;
+}): string | undefined {
+  if (p.country?.toUpperCase() === 'IN') return 'Asia/Kolkata';
+  if (typeof p.latitude !== 'number' || typeof p.longitude !== 'number') return undefined;
+  try {
+    const zone = tzlookup(p.latitude, p.longitude);
+    // Refuse anything this runtime cannot use, so a bad name never reaches a conversion.
+    new Intl.DateTimeFormat('en-US', { timeZone: zone });
+    return zone;
+  } catch {
+    return undefined;
+  }
+}
+
+/** iata to zone for the airports we could place. */
+export function zonesFromPositions(
+  positions: Map<string, { country: string; latitude: number; longitude: number }>,
+): Map<string, string> {
+  const zones = new Map<string, string>();
+  for (const [iata, p] of positions) {
+    const zone = zoneForAirport(p);
+    if (zone) zones.set(iata.toUpperCase(), zone);
+  }
+  return zones;
 }

@@ -17,6 +17,10 @@ export interface FlightMonitoringRecord {
   lastError?: string | null;
   /** Another worker holds this record until the time passes. A crashed run frees itself. */
   lockUntil?: Date | null;
+  /** When a provider callback last made us re-check this flight. Limits how often one can. */
+  lastNudgeAt?: Date | null;
+  /** The last time we tried the provider for this flight, whether or not it answered. */
+  lastAttemptAt?: Date | null;
   purgeAfter: Date;
   createdAt: Date;
   updatedAt: Date;
@@ -37,6 +41,8 @@ const schema = new Schema(
     nextActionAt: { type: Date, required: true },
     lastError: String,
     lockUntil: Date,
+    lastNudgeAt: Date,
+    lastAttemptAt: Date,
     purgeAfter: { type: Date, required: true },
   },
   { collection: 'flight_monitoring', timestamps: true, versionKey: false },

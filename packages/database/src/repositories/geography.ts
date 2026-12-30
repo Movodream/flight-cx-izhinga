@@ -952,6 +952,20 @@ export async function airportCountries(codes: string[]): Promise<Map<string, str
   return new Map(rows.map((r) => [r.iata, r.country]));
 }
 
+/** Where each airport is and which country it is in: what a time zone is worked out from. */
+export async function airportPositions(
+  codes: string[],
+): Promise<Map<string, { country: string; latitude: number; longitude: number }>> {
+  const unique = [...new Set(codes.map((c) => c.toUpperCase()))];
+  if (unique.length === 0) return new Map();
+  const rows = await GeoAirportModel.find({ iata: { $in: unique } })
+    .select('iata country latitude longitude')
+    .lean<Array<Pick<GeoAirportRecord, 'iata' | 'country' | 'latitude' | 'longitude'>>>();
+  return new Map(
+    rows.map((r) => [r.iata, { country: r.country, latitude: r.latitude, longitude: r.longitude }]),
+  );
+}
+
 // ---------- cached reads for the customer-facing endpoints (see ref-cache.ts) ----------
 
 /** getAirport for the apps: the airport and its team corrections, kept for a few minutes. */
@@ -966,6 +980,12 @@ export function resolveDestinationRef(q: DestinationQuery): Promise<Resolved> {
     `destination:${(q.airport ?? '').toUpperCase()}|${(q.country ?? '').toUpperCase()}`,
     () => resolveDestination(q),
   );
+}
+
+/** airportPositions for the apps, kept for a few minutes. */
+export function airportPositionsRef(codes: string[]) {
+  const key = [...new Set(codes.map((c) => c.toUpperCase()))].sort().join(',');
+  return refCached(`positions:${key}`, () => airportPositions(codes));
 }
 
 /** airportCountries for the apps. */

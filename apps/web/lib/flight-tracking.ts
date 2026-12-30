@@ -1,18 +1,20 @@
 import {
-  airportCountriesRef,
   linkBookingFlights,
+  takeProviderBudget,
   releaseBookingFlights,
   type TrackingEnvironment,
 } from '@izhinga/database';
 import {
-  createCiriumProvider,
+  ciriumProviderFromEnv,
   createMockProvider,
   desiredSegments,
   type EngineSettings,
   type FlightProvider,
   type PlainLeg,
+  withBudget,
 } from '@izhinga/flight-tracking';
 import type { Env } from '@izhinga/config';
+import { airportZones } from './airport-zones';
 import { getEnv, getLogger } from './runtime';
 
 // One mock provider per process, so rules it creates are remembered between calls.
@@ -21,14 +23,26 @@ let cachedKey = '';
 
 /** The provider this deployment uses, or undefined when none may be used here (mock in production). */
 export function getFlightProvider(env: Env = getEnv()): FlightProvider | undefined {
-  const key = `${env.FLIGHT_PROVIDER}|${env.APP_ENV}|${env.FLIGHT_MOCK_WEBHOOK_SECRET ?? ''}`;
+  const key = `${env.FLIGHT_PROVIDER}|${env.APP_ENV}|${env.FLIGHT_MOCK_WEBHOOK_SECRET ?? ''}|${env.CIRIUM_WEBHOOK_KEY ?? ''}|${env.CIRIUM_WEBHOOK_TOKEN ?? ''}|${env.FLIGHT_PROVIDER_DAILY_BUDGET}|${env.FLIGHT_PROVIDER_KILL_SWITCH}`;
+  if (env.FLIGHT_PROVIDER === 'none') return undefined;
   if (cached && cachedKey === key) return cached;
   if (env.FLIGHT_PROVIDER === 'mock') {
     if (env.APP_ENV === 'production') return undefined;
     cached = createMockProvider({
       ...(env.FLIGHT_MOCK_WEBHOOK_SECRET ? { webhookSecret: env.FLIGHT_MOCK_WEBHOOK_SECRET } : {}),
     });
-  } else cached = createCiriumProvider();
+  } else
+    cached = withBudget(ciriumProviderFromEnv(env), {
+      take: () =>
+        takeProviderBudget({
+          environment: env.APP_ENV,
+          provider: 'cirium',
+          cap: env.FLIGHT_PROVIDER_DAILY_BUDGET,
+          now: new Date(),
+        }),
+      killed: () => env.FLIGHT_PROVIDER_KILL_SWITCH,
+      alert: (event, data) => getLogger().error({ event, ...data }),
+    });
   cachedKey = key;
   return cached;
 }
@@ -42,7 +56,7 @@ export function engineSettings(env: Env, provider: FlightProvider): EngineSettin
     provider,
     windowHours: env.FLIGHT_TRACKING_WINDOW_HOURS,
     reconcileMinutes: env.FLIGHT_RECONCILE_INTERVAL_MIN,
-    graceHours: 6,
+    graceHours: 3,
     log: (event, data) => log.info({ event, ...data }),
   };
 }
@@ -58,10 +72,10 @@ export async function trackBookingFlights(
 ): Promise<void> {
   try {
     const env = getEnv();
-    const countries = await airportCountriesRef(
+    const zones = await airportZones(
       legs.flatMap((l) => l.segments.flatMap((s) => [s.from, s.to])),
     );
-    const segments = desiredSegments(legs, countries);
+    const segments = desiredSegments(legs, zones);
     await linkBookingFlights({
       environment: trackingEnvironment(env),
       bookingId,

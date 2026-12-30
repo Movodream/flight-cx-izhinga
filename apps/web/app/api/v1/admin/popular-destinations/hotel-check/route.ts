@@ -17,7 +17,6 @@ import { requireAdmin } from '@/lib/auth';
 import { getHotelSearch } from '@/lib/hotel';
 import { hotelForApp } from '@/lib/hotel-output';
 import { roomsFor, todayInIndia } from '@/lib/hotel-stay';
-import { rateLimit } from '@/lib/rate-limit';
 import { ensureMongo, getLogger } from '@/lib/runtime';
 
 const addDays = (date: string, days: number) =>
@@ -30,7 +29,6 @@ const addDays = (date: string, days: number) =>
  */
 export const POST = route(async (ctx) => {
   await requireAdmin(ctx.req);
-  await rateLimit(ctx, 'admin-hotel-check', 10, 60);
   const input = await readJson(ctx.req, hotelCheckSchema);
   const today = todayInIndia(Date.now());
   if (Number.isNaN(Date.parse(`${input.checkIn}T00:00:00Z`)) || input.checkIn < today) {

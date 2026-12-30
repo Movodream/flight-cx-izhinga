@@ -5,7 +5,6 @@ import { z } from 'zod';
 import { ApiError, ok, readQuery, route } from '@/lib/api';
 import { requireApiClient } from '@/lib/api-client-auth';
 import { localGuruFor } from '@/lib/local-guru';
-import { rateLimit } from '@/lib/rate-limit';
 import { ensureMongo } from '@/lib/runtime';
 
 const querySchema = z.object({
@@ -20,7 +19,6 @@ const querySchema = z.object({
 export const GET = route(
   async (ctx) => {
     await requireApiClient(ctx.req);
-    await rateLimit(ctx, 'airport-local-guru', 120, 60);
     const iata = (ctx.params.iata ?? '').toUpperCase();
     if (!/^[A-Z]{3}$/.test(iata)) throw new ApiError(404, 'NOT_FOUND', 'Not found.');
     const q = readQuery(ctx.req, querySchema);

@@ -25,6 +25,21 @@ export async function listTimingRules(): Promise<CheckinTimingRuleRecord[]> {
   return CheckinTimingRuleModel.find({}).sort({ code: 1 }).lean<CheckinTimingRuleRecord[]>();
 }
 
+let ruleCache: { at: number; rows: CheckinTimingRuleRecord[] } | null = null;
+const RULE_CACHE_MS = 60_000;
+
+/**
+ * The same rules for customer reads, kept in memory for a minute. The rules change a few times a
+ * year, so a customer call need not read them every time. Saving a rule in this process clears it at
+ * once; another instance catches up within the minute.
+ */
+export async function listTimingRulesCached(): Promise<CheckinTimingRuleRecord[]> {
+  if (ruleCache && Date.now() - ruleCache.at < RULE_CACHE_MS) return ruleCache.rows;
+  const rows = await listTimingRules();
+  ruleCache = { at: Date.now(), rows };
+  return rows;
+}
+
 function isDuplicateKey(err: unknown): boolean {
   return typeof err === 'object' && err !== null && (err as { code?: number }).code === 11000;
 }
@@ -36,6 +51,7 @@ export async function createTimingRule(
   actor: Actor,
 ): Promise<CheckinTimingRuleRecord> {
   try {
+    ruleCache = null;
     const doc = await CheckinTimingRuleModel.create({
       code,
       ...input,
@@ -77,6 +93,7 @@ export async function saveTimingRule(
     ...(input.name ? { name: input.name } : {}),
     ...(input.kind ? { kind: input.kind } : {}),
   };
+  ruleCache = null;
   const doc = builtIn
     ? await CheckinTimingRuleModel.findOneAndUpdate(
         { code },
@@ -102,6 +119,7 @@ export async function saveTimingRule(
 
 /** Removes the team's rule: a built-in airline goes back to its built-in rule. */
 export async function deleteTimingRule(code: string, actor: Actor): Promise<void> {
+  ruleCache = null;
   const res = await CheckinTimingRuleModel.deleteOne({ code });
   if (res.deletedCount === 0) throw new NotFoundError();
   await recordAudit({

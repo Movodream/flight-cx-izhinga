@@ -5,7 +5,6 @@ import { packingQuerySchema } from '@izhinga/contracts';
 import { getBooking } from '@izhinga/database';
 import { ApiError, ok, route } from '@/lib/api';
 import { requireApiClient } from '@/lib/api-client-auth';
-import { rateLimit } from '@/lib/rate-limit';
 import { ensureMongo } from '@/lib/runtime';
 import { packingListFor } from '@/lib/trip-extras';
 
@@ -18,7 +17,6 @@ import { packingListFor } from '@/lib/trip-extras';
 export const GET = route(
   async (ctx) => {
     await requireApiClient(ctx.req);
-    await rateLimit(ctx, 'flight-packing', 120, 60);
     const parsed = packingQuerySchema.safeParse({
       izhinga_booking_id: new URL(ctx.req.url).searchParams.get('izhinga_booking_id') ?? undefined,
     });

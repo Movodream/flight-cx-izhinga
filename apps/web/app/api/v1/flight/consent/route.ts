@@ -5,7 +5,6 @@ import { consentInputSchema } from '@izhinga/contracts';
 import { BookingCancelledError, NotFoundError, recordConsent } from '@izhinga/database';
 import { ApiError, ok, readJson, route } from '@/lib/api';
 import { requireApiClient } from '@/lib/api-client-auth';
-import { rateLimit } from '@/lib/rate-limit';
 import { ensureMongo } from '@/lib/runtime';
 
 /**
@@ -16,7 +15,6 @@ import { ensureMongo } from '@/lib/runtime';
 export const POST = route(
   async (ctx) => {
     const client = await requireApiClient(ctx.req);
-    await rateLimit(ctx, 'flight-consent', 120, 60);
     const input = await readJson(ctx.req, consentInputSchema, 16 * 1024);
     await ensureMongo();
     try {

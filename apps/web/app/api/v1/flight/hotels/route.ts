@@ -18,7 +18,6 @@ import { requireApiClient } from '@/lib/api-client-auth';
 import { getHotelSearch } from '@/lib/hotel';
 import { hotelForApp } from '@/lib/hotel-output';
 import { hotelStop, linkedHotelCovers, roomsFor, stayFor } from '@/lib/hotel-stay';
-import { rateLimit } from '@/lib/rate-limit';
 import { ensureMongo, getLogger } from '@/lib/runtime';
 
 const NO_STORE = { 'Cache-Control': 'no-store' };
@@ -36,7 +35,6 @@ const running = new Map<string, Promise<RawHotel[]>>();
 export const GET = route(
   async (ctx: RouteContext) => {
     await requireApiClient(ctx.req);
-    await rateLimit(ctx, 'flight-hotels', 30, 60);
     const q = readQuery(ctx.req, hotelsQuerySchema);
     await ensureMongo();
     const booking = await getBooking(q.izhinga_booking_id);

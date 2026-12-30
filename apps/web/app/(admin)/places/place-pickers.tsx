@@ -1,8 +1,8 @@
 'use client';
 
-import type { PlaceKind, PlaceStatus } from '@izhinga/contracts';
+import type { PlaceKind } from '@izhinga/contracts';
 import { useRef } from 'react';
-import { KIND_LABEL, STATUS_LABEL } from '@/lib/labels';
+import { KIND_LABEL } from '@/lib/labels';
 import { cn } from '@/lib/utils';
 import { KIND_ICON, KIND_TINT } from './place-meta';
 
@@ -76,73 +76,6 @@ export function KindPicker({
           </button>
         );
       })}
-    </div>
-  );
-}
-
-const DOT: Record<PlaceStatus, string> = {
-  draft: 'bg-warning',
-  published: 'bg-success',
-  archived: 'bg-muted-foreground',
-};
-
-const MEANING: Record<PlaceStatus, string> = {
-  draft: 'Kept private while you check it. Travellers do not see it.',
-  published: 'Shown to travellers in the app.',
-  archived: 'Kept on record, but no longer shown to travellers.',
-};
-
-/** Draft, Published or Archived as one segmented control, with what the choice means. */
-export function StatusPicker({
-  value,
-  statuses,
-  onChange,
-}: {
-  value: PlaceStatus;
-  statuses: readonly PlaceStatus[];
-  onChange: (status: PlaceStatus) => void;
-}) {
-  const group = useRef<HTMLDivElement>(null);
-  return (
-    <div className="flex flex-col gap-2">
-      <div
-        ref={group}
-        role="radiogroup"
-        aria-label="Status"
-        onKeyDown={arrowKeys(statuses, value, (s) => {
-          onChange(s);
-          requestAnimationFrame(() =>
-            group.current?.querySelector<HTMLElement>('[aria-checked="true"]')?.focus(),
-          );
-        })}
-        className="grid grid-cols-3 gap-1 rounded-xl border border-border bg-secondary/60 p-1"
-      >
-        {statuses.map((s) => {
-          const on = s === value;
-          return (
-            <button
-              key={s}
-              type="button"
-              role="radio"
-              aria-checked={on}
-              tabIndex={on ? 0 : -1}
-              onClick={() => onChange(s)}
-              className={cn(
-                'inline-flex h-9 cursor-pointer items-center justify-center gap-2 rounded-lg text-sm font-semibold outline-none transition-all focus-visible:ring-[3px] focus-visible:ring-ring/40',
-                on
-                  ? 'bg-card text-foreground shadow-sm'
-                  : 'text-muted-foreground hover:text-foreground',
-              )}
-            >
-              <span aria-hidden className={cn('size-2 rounded-full', DOT[s])} />
-              {STATUS_LABEL[s]}
-            </button>
-          );
-        })}
-      </div>
-      <p aria-live="polite" className="text-xs text-muted-foreground">
-        {MEANING[value]}
-      </p>
     </div>
   );
 }

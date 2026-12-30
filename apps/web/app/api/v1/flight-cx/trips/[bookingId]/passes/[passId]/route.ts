@@ -5,7 +5,6 @@ import { getTripPass, recordAudit } from '@izhinga/database';
 import { signedDownloadUrl } from '@izhinga/storage';
 import { ApiError, ok, route } from '@/lib/api';
 import { requireApiClient } from '@/lib/api-client-auth';
-import { rateLimit } from '@/lib/rate-limit';
 import { getStorage } from '@/lib/runtime';
 
 const EXPIRES_IN_SECONDS = 120;
@@ -14,7 +13,6 @@ const EXPIRES_IN_SECONDS = 120;
 export const GET = route(
   async (ctx) => {
     const client = await requireApiClient(ctx.req);
-    await rateLimit(ctx, 'trips-pass', 120, 60);
     const bookingId = ctx.params.bookingId ?? '';
     const passId = ctx.params.passId ?? '';
     if (!/^[A-Za-z0-9._:-]{1,64}$/.test(bookingId) || !/^[a-f0-9]{24}$/.test(passId)) {

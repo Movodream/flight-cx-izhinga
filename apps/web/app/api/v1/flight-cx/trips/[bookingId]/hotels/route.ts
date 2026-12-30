@@ -4,7 +4,6 @@ export const dynamic = 'force-dynamic';
 import { getTripStatus } from '@izhinga/database';
 import { ApiError, ok, route } from '@/lib/api';
 import { requireApiClient } from '@/lib/api-client-auth';
-import { rateLimit } from '@/lib/rate-limit';
 import { ensureMongo } from '@/lib/runtime';
 import { hotelsFor } from '@/lib/trip-extras';
 
@@ -16,7 +15,6 @@ import { hotelsFor } from '@/lib/trip-extras';
 export const GET = route(
   async (ctx) => {
     await requireApiClient(ctx.req);
-    await rateLimit(ctx, 'trips-hotels', 120, 60);
     const bookingId = ctx.params.bookingId ?? '';
     if (!/^[A-Za-z0-9._:-]{1,64}$/.test(bookingId)) {
       throw new ApiError(404, 'NOT_FOUND', 'Not found.');

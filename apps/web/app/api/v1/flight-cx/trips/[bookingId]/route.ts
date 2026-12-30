@@ -11,7 +11,6 @@ import { getTripStatus } from '@izhinga/database';
 import { openJson } from '@izhinga/security';
 import { ApiError, ok, route } from '@/lib/api';
 import { requireApiClient } from '@/lib/api-client-auth';
-import { rateLimit } from '@/lib/rate-limit';
 import { ensureMongo, getDataKey } from '@/lib/runtime';
 import { hotelsFor, packingListFor } from '@/lib/trip-extras';
 
@@ -50,7 +49,6 @@ function sections(req: Request): Set<Section> {
 export const GET = route(
   async (ctx) => {
     await requireApiClient(ctx.req);
-    await rateLimit(ctx, 'trips-get', 600, 60);
     const bookingId = ctx.params.bookingId ?? '';
     if (!/^[A-Za-z0-9._:-]{1,64}$/.test(bookingId)) {
       throw new ApiError(404, 'NOT_FOUND', 'Not found.');

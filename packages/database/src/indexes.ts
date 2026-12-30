@@ -19,6 +19,8 @@ import {
 } from './models/geography';
 import { BookingFlightLinkModel } from './models/booking-flight-link';
 import { CuisineModel } from './models/cuisine';
+import { ProviderUsageModel } from './models/provider-usage';
+import { FlightChangeEventModel } from './models/flight-change-event';
 import { FlightEventInboxModel } from './models/flight-event-inbox';
 import { FlightInstanceModel } from './models/flight-instance';
 import { FlightMonitoringModel } from './models/flight-monitoring';
@@ -40,6 +42,7 @@ export async function ensureIndexes(): Promise<string[]> {
     CheckinJobModel,
     CheckinTimingRuleModel,
     FlightBookingModel,
+    FlightChangeEventModel,
     ApiClientModel,
     BoardingPassModel,
     PackingDraftModel,
@@ -57,6 +60,7 @@ export async function ensureIndexes(): Promise<string[]> {
     FlightMonitoringModel,
     FlightEventInboxModel,
     CuisineModel,
+    ProviderUsageModel,
   ];
   for (const model of models) await model.createIndexes();
   return models.map((m) => m.modelName);

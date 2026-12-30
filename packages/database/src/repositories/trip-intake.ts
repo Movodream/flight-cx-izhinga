@@ -280,7 +280,8 @@ export async function cancelFlightBooking(input: {
       { _id: existing._id },
       {
         $set: { bookingStatus: 'cancelled', legs: [], revision, purgeAfter },
-        $unset: { userId: 1, bookedAt: 1, linkedHotel: 1 },
+        // The customer id stays for the 24 hours, so the app can still be told "cancelled" and only the owner can ask.
+        $unset: { bookedAt: 1, linkedHotel: 1 },
       },
       { session },
     );
@@ -452,6 +453,14 @@ export interface TripStatus {
 /** The stored booking alone, with no check-in tasks or passes. For readers that only need the trip. */
 export async function getBooking(bookingId: string): Promise<FlightBookingRecord | null> {
   return FlightBookingModel.findOne({ bookingId }).lean<FlightBookingRecord>();
+}
+
+/** The booking without its sealed traveller details: enough to read flights and check-in state. */
+export async function getBookingLite(bookingId: string): Promise<FlightBookingRecord | null> {
+  return FlightBookingModel.findOne(
+    { bookingId },
+    { 'legs.sealed': 0 },
+  ).lean<FlightBookingRecord>();
 }
 
 export async function getTripStatus(bookingId: string): Promise<TripStatus | null> {

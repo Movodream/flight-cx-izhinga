@@ -117,6 +117,7 @@ export {
   addAirport,
   airportCountries,
   airportCountriesRef,
+  airportPositionsRef,
 } from './repositories/geography';
 export type {
   BrowseKind,
@@ -156,6 +157,7 @@ export {
   syncCheckinJobs,
   recordConsent,
   getBooking,
+  getBookingLite,
   BookingCancelledError,
 } from './repositories/trip-intake';
 export type {
@@ -173,6 +175,7 @@ export {
   createTimingRule,
   deleteTimingRule,
   listTimingRules,
+  listTimingRulesCached,
   saveTimingRule,
 } from './repositories/checkin-timing';
 export type { TimingRuleInput } from './repositories/checkin-timing';
@@ -210,9 +213,9 @@ export {
   MAX_RETRIES as FLIGHT_MAX_RETRIES,
   applyToSnapshot,
   claimDueChecks,
+  takeProviderBudget,
   claimInboxEvent,
   claimRegistration,
-  countInbox,
   failMonitoring,
   finishInboxEvent,
   getFlight,
@@ -220,17 +223,20 @@ export {
   listActivationCandidates,
   listReleasable,
   markMonitoring,
-  readBookingFlightStatus,
+  acceptNudge,
   releaseBookingFlights,
   resolveEventFlight,
   setProviderFlightId,
   storeInboxEvent,
 } from './repositories/flight-tracking';
-export type { DesiredSegment, FlightStatusRow } from './repositories/flight-tracking';
+export type { DesiredSegment } from './repositories/flight-tracking';
 // The flight tracking collections, read directly by the acceptance runner (npm run flight:check).
+export { ProviderUsageModel } from './models/provider-usage';
 export { FlightInstanceModel } from './models/flight-instance';
 export { BookingFlightLinkModel } from './models/booking-flight-link';
 export { FlightStatusSnapshotModel } from './models/flight-status-snapshot';
+export { FlightChangeEventModel } from './models/flight-change-event';
+export type { FlightChangeEventRecord } from './models/flight-change-event';
 export { FlightMonitoringModel } from './models/flight-monitoring';
 export { FlightEventInboxModel } from './models/flight-event-inbox';
 export type { CuisineGroup } from './models/cuisine';
@@ -242,3 +248,12 @@ export {
   unknownCuisineCodes,
 } from './repositories/cuisines';
 export type { CuisineItem } from './repositories/cuisines';
+
+export {
+  findPassForDownload,
+  readCheckinContext,
+  readBookingFlightExperience,
+  readFlightChanges,
+  type ExperienceJobs,
+} from './repositories/flight-experience';
+export type { ChangeEventDraft } from './repositories/flight-tracking';

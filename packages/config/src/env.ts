@@ -53,14 +53,45 @@ const envSchema = z
      * real responses are checked. Monitoring is off by default. The mock provider and its test
      * signature are refused when APP_ENV is production.
      */
-    FLIGHT_PROVIDER: z.enum(['mock', 'cirium']).default('mock'),
+    FLIGHT_PROVIDER: z.enum(['mock', 'cirium', 'none']).default('mock'),
+    /**
+     * Whether a provider answer we already hold may still be shown when the provider is off, down or
+     * its subscription has ended. Set to false where the contract does not allow keeping the data: the
+     * status then falls back to the booked schedule only.
+     */
+    FLIGHT_SERVE_CACHED: z
+      .enum(['true', 'false'])
+      .default('true')
+      .transform((v) => v === 'true'),
     FLIGHT_MONITORING_ENABLED: booleanString,
-    FLIGHT_TRACKING_WINDOW_HOURS: z.coerce.number().int().min(1).max(168).default(48),
-    FLIGHT_RECONCILE_INTERVAL_MIN: z.coerce.number().int().min(1).max(1440).default(30),
+    FLIGHT_TRACKING_WINDOW_HOURS: z.coerce.number().int().min(1).max(168).default(24),
+    FLIGHT_RECONCILE_INTERVAL_MIN: z.coerce.number().int().min(1).max(1440).default(360),
     /** A snapshot not checked for this long is shown as STALE. */
     FLIGHT_STALE_MINUTES: z.coerce.number().int().min(5).max(1440).default(90),
     /** A departure later than this many minutes is shown as DELAYED. */
     FLIGHT_DELAY_THRESHOLD_MIN: z.coerce.number().int().min(1).max(240).default(15),
+    /** Most calls we make to the flight data provider per UTC day. 0 means no cap. */
+    FLIGHT_PROVIDER_DAILY_BUDGET: z.coerce.number().int().min(0).max(1_000_000).default(40),
+    /** Switches calls to the flight data provider off at once. Incoming callbacks are still accepted. */
+    FLIGHT_PROVIDER_KILL_SWITCH: booleanString,
+    /**
+     * Cirium credentials, as the account shows them: a base URL, an identifier and a secret. Server
+     * side only: never in NEXT_PUBLIC, never logged, never committed. Needed when FLIGHT_PROVIDER is
+     * "cirium".
+     */
+    CIRIUM_API_BASE_URL: z.url().optional(),
+    CIRIUM_API_IDENTIFIER: z.string().trim().min(1).optional(),
+    CIRIUM_API_SECRET: z.string().trim().min(1).optional(),
+    /** Public HTTPS address of our FLT-07 webhook, given to Cirium as the place to send alerts. */
+    CIRIUM_WEBHOOK_URL: z.url({ protocol: /^https$/ }).optional(),
+    /** Secret Cirium signs alert callbacks with. Without it every callback is refused. */
+    CIRIUM_WEBHOOK_KEY: z.string().trim().min(8).optional(),
+    /**
+     * Our own secret, attached to each alert rule and echoed back by Cirium. Used while Cirium cannot
+     * sign callbacks for us. Callbacks are then only hints: the real data is fetched from Cirium.
+     * Use a long random value (at least 24 characters). Never reuse another secret.
+     */
+    CIRIUM_WEBHOOK_TOKEN: z.string().trim().min(24).optional(),
     /** Signs mock webhook events for local and staging tests only. */
     FLIGHT_MOCK_WEBHOOK_SECRET: z.string().min(16).optional(),
 
@@ -116,6 +147,17 @@ const envSchema = z
         path: ['FLIGHT_PROVIDER'],
         message:
           'the mock flight provider cannot be used for monitoring when APP_ENV is production',
+      });
+    }
+    if (
+      env.FLIGHT_PROVIDER === 'cirium' &&
+      (!env.CIRIUM_API_BASE_URL || !env.CIRIUM_API_IDENTIFIER || !env.CIRIUM_API_SECRET)
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['FLIGHT_PROVIDER'],
+        message:
+          'FLIGHT_PROVIDER=cirium needs CIRIUM_API_BASE_URL, CIRIUM_API_IDENTIFIER and CIRIUM_API_SECRET',
       });
     }
     if (env.APP_ENV === 'production' && env.FLIGHT_MOCK_WEBHOOK_SECRET) {

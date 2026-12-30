@@ -8,6 +8,8 @@ export interface BoardingPassRecord {
   customerRef: string;
   customerName: string;
   passengerLabel?: string;
+  /** The traveller this pass is for (PAX01, PAX02 …) when staff said so. Absent on older passes. */
+  passengerId?: string;
   /** Opaque object key in the private bucket. Carries no personal data. */
   objectKey: string;
   /** Readable name shown in the dashboard and used for the download. */
@@ -27,6 +29,7 @@ const schema = new Schema(
     customerRef: { type: String, required: true },
     customerName: { type: String, required: true },
     passengerLabel: String,
+    passengerId: String,
     objectKey: { type: String, required: true },
     fileName: { type: String, required: true },
     contentType: { type: String, required: true },

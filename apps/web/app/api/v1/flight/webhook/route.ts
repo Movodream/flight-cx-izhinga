@@ -6,17 +6,17 @@ import { ensureMongo, getEnv } from '@/lib/runtime';
 import { ingestWebhook, ProviderError, WebhookRejected } from '@izhinga/flight-tracking';
 import { ApiError, ok, route } from '@/lib/api';
 import { engineSettings, getFlightProvider } from '@/lib/flight-tracking';
-import { rateLimit } from '@/lib/rate-limit';
 
 /**
- * FLT-07. The flight data provider calls this with a signed update. We check who sent it from the
- * exact bytes received, store the event once, apply it to the shared flight snapshot and answer.
- * It carries no API key: the signature is the proof. A repeat of an event is accepted and ignored.
- * Nothing in the body is logged.
+ * FLT-07. The flight data provider calls this when a flight changes. A signed update is checked from
+ * the exact bytes received, stored once and applied to the shared flight snapshot. Where the
+ * provider cannot sign (Cirium for new accounts), a callback carrying our own secret is only a hint:
+ * its content is ignored and we fetch the real data from the provider ourselves, at most once per
+ * flight per few minutes. It carries no API key. A repeat is accepted and ignored. Nothing in the
+ * body is logged.
  */
 export const POST = route(
   async (ctx) => {
-    await rateLimit(ctx, 'flight-webhook', 600, 60);
     const env = getEnv();
     const provider = getFlightProvider(env);
     if (!provider) {

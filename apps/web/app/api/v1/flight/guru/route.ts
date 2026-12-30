@@ -8,7 +8,6 @@ import { ApiError, ok, readQuery, route } from '@/lib/api';
 import { requireApiClient } from '@/lib/api-client-auth';
 import { currentAirport } from '@/lib/current-airport';
 import { localGuruFor } from '@/lib/local-guru';
-import { rateLimit } from '@/lib/rate-limit';
 import { ensureMongo } from '@/lib/runtime';
 
 const querySchema = packingQuerySchema.extend({
@@ -28,7 +27,6 @@ const querySchema = packingQuerySchema.extend({
 export const GET = route(
   async (ctx) => {
     await requireApiClient(ctx.req);
-    await rateLimit(ctx, 'flight-guru', 120, 60);
     const q = readQuery(ctx.req, querySchema);
     await ensureMongo();
     const booking = await getBooking(q.izhinga_booking_id);

@@ -1,6 +1,8 @@
 import { type CanonicalEvent, type FlightPatch } from '@izhinga/contracts';
 import type { Types } from 'mongoose';
 import { BookingFlightLinkModel } from '../models/booking-flight-link';
+import { FlightChangeEventModel } from '../models/flight-change-event';
+import { ProviderUsageModel } from '../models/provider-usage';
 import { FlightEventInboxModel, type FlightEventInboxRecord } from '../models/flight-event-inbox';
 import {
   FlightInstanceModel,
@@ -12,13 +14,16 @@ import {
   type FlightMonitoringRecord,
   type FlightMonitoringState,
 } from '../models/flight-monitoring';
-import {
-  FlightStatusSnapshotModel,
-  type FlightStatusSnapshotRecord,
-} from '../models/flight-status-snapshot';
+import { FlightStatusSnapshotModel } from '../models/flight-status-snapshot';
 
 type Env = TrackingEnvironment;
 type Provider = 'mock' | 'cirium';
+/** A change worth recording, worked out by the flight rules and stored once. */
+export interface ChangeEventDraft {
+  type: string;
+  dedupeKey: string;
+  detail?: Record<string, string | null>;
+}
 
 const HOUR = 3_600_000;
 /** Flight records outlive the booking by this long, so a late correction still has a home. */
@@ -70,16 +75,36 @@ async function linkOnce(args: {
   const uids = [...flights.keys()];
   if (uids.length > 0) {
     await FlightInstanceModel.bulkWrite(
-      [...flights.values()].map(({ flightUid, ...rest }) => ({
-        updateOne: {
-          filter: { environment, flightUid },
-          update: {
-            $setOnInsert: { ...rest, flightUid, environment },
-            $max: { purgeAfter: flightKeep },
+      [...flights.values()].flatMap(({ flightUid, ...rest }) => [
+        {
+          updateOne: {
+            filter: { environment, flightUid },
+            update: {
+              $setOnInsert: { ...rest, flightUid, environment },
+              $max: { purgeAfter: flightKeep },
+            },
+            upsert: true,
           },
-          upsert: true,
         },
-      })),
+        // A flight stored earlier with assumed times is corrected once the airport's zone is known.
+        // A time that was already exact is never touched.
+        ...(rest.timeBasis === 'zone_known'
+          ? [
+              {
+                updateOne: {
+                  filter: { environment, flightUid, timeBasis: 'assumed_utc' as const },
+                  update: {
+                    $set: {
+                      bookedDepartureAt: rest.bookedDepartureAt,
+                      timeBasis: 'zone_known' as const,
+                      ...(rest.bookedArrivalAt ? { bookedArrivalAt: rest.bookedArrivalAt } : {}),
+                    },
+                  },
+                },
+              },
+            ]
+          : []),
+      ]),
       { ordered: false },
     );
     // Keep a flight's snapshot and monitoring as long as the flight itself.
@@ -152,38 +177,6 @@ export async function releaseBookingFlights(environment: Env, bookingId: string)
   return res.modifiedCount;
 }
 
-export interface FlightStatusRow {
-  segmentId: string;
-  flight: FlightInstanceRecord | null;
-  snapshot: FlightStatusSnapshotRecord | null;
-  monitoring: FlightMonitoringRecord | null;
-}
-
-/** The stored flights, snapshots and monitoring for the active links of a booking. */
-export async function readBookingFlightStatus(
-  environment: Env,
-  bookingId: string,
-  provider: Provider,
-): Promise<FlightStatusRow[]> {
-  const links = await BookingFlightLinkModel.find({ environment, bookingId, active: true }).lean();
-  if (links.length === 0) return [];
-  const uids = [...new Set(links.map((l) => l.flightUid))];
-  const [flights, snaps, mons] = await Promise.all([
-    FlightInstanceModel.find({ environment, flightUid: { $in: uids } }).lean(),
-    FlightStatusSnapshotModel.find({ environment, flightUid: { $in: uids } }).lean(),
-    FlightMonitoringModel.find({ environment, provider, flightUid: { $in: uids } }).lean(),
-  ]);
-  const f = new Map(flights.map((x) => [x.flightUid, x]));
-  const s = new Map(snaps.map((x) => [x.flightUid, x]));
-  const m = new Map(mons.map((x) => [x.flightUid, x]));
-  return links.map((l) => ({
-    segmentId: l.segmentId,
-    flight: f.get(l.flightUid) ?? null,
-    snapshot: s.get(l.flightUid) ?? null,
-    monitoring: m.get(l.flightUid) ?? null,
-  }));
-}
-
 // ---------------------------------------------------------------- snapshot
 
 export interface SnapshotApplyResult {
@@ -215,6 +208,12 @@ export async function applyToSnapshot(args: {
     ignored: string[];
   };
   isTerminal: (status: string | null | undefined) => boolean;
+  /** Turns what changed into the events to record. Left out, nothing is recorded. */
+  describe?: (
+    before: Record<string, string | null>,
+    after: Record<string, string | null>,
+    changed: string[],
+  ) => ChangeEventDraft[];
 }): Promise<SnapshotApplyResult> {
   const { environment, flightUid, patch, at, source, now, merge } = args;
   const flight = await FlightInstanceModel.findOne({ environment, flightUid }).lean();
@@ -264,7 +263,28 @@ export async function applyToSnapshot(args: {
         $inc: { version: 1 },
       },
     );
-    if (res.modifiedCount === 1) return { changed, ignored, created };
+    if (res.modifiedCount === 1) {
+      const drafts =
+        changed.length > 0 && args.describe
+          ? args.describe(snap.fields ?? {}, next.fields, changed)
+          : [];
+      if (drafts.length > 0) {
+        // Best effort: a failure here never undoes the snapshot, and a repeat is ignored by its key.
+        await FlightChangeEventModel.insertMany(
+          drafts.map((d) => ({
+            environment,
+            flightUid,
+            type: d.type,
+            dedupeKey: d.dedupeKey,
+            occurredAt: at,
+            ...(d.detail ? { detail: d.detail } : {}),
+            purgeAfter: flight.purgeAfter,
+          })),
+          { ordered: false },
+        ).catch(() => undefined);
+      }
+      return { changed, ignored, created };
+    }
   }
   throw new Error('SNAPSHOT_CONFLICT');
 }
@@ -378,14 +398,6 @@ export async function setProviderFlightId(
   }
 }
 
-export async function countInbox(environment: Env): Promise<Record<string, number>> {
-  const rows = await FlightEventInboxModel.aggregate<{ _id: string; n: number }>([
-    { $match: { environment } },
-    { $group: { _id: '$state', n: { $sum: 1 } } },
-  ]);
-  return Object.fromEntries(rows.map((r) => [r._id, r.n]));
-}
-
 // ---------------------------------------------------------------- monitoring
 
 export interface Candidate {
@@ -443,26 +455,31 @@ export async function claimRegistration(args: {
   provider: Provider;
   flight: FlightInstanceRecord;
   now: Date;
-}): Promise<FlightMonitoringRecord | null> {
+}): Promise<(FlightMonitoringRecord & { fresh: boolean }) | null> {
   const { environment, provider, flight, now } = args;
   const lock = new Date(now.getTime() + LOCK_MS);
   try {
-    return (
-      await FlightMonitoringModel.create({
-        environment,
-        provider,
-        flightUid: flight.flightUid,
-        state: 'REGISTERING',
-        retryCount: 0,
-        nextActionAt: now,
-        lockUntil: lock,
-        purgeAfter: flight.purgeAfter,
-      })
-    ).toObject();
+    // A brand-new record means nobody has tried to register this flight before.
+    return {
+      ...(
+        await FlightMonitoringModel.create({
+          environment,
+          provider,
+          flightUid: flight.flightUid,
+          state: 'REGISTERING',
+          retryCount: 0,
+          nextActionAt: now,
+          lastAttemptAt: now,
+          lockUntil: lock,
+          purgeAfter: flight.purgeAfter,
+        })
+      ).toObject(),
+      fresh: true,
+    };
   } catch (e) {
     if (!isDuplicate(e)) throw e;
   }
-  return FlightMonitoringModel.findOneAndUpdate(
+  const taken = await FlightMonitoringModel.findOneAndUpdate(
     {
       environment,
       provider,
@@ -475,6 +492,8 @@ export async function claimRegistration(args: {
     { $set: { lockUntil: lock, state: 'REGISTERING' } },
     { returnDocument: 'after' },
   ).lean<FlightMonitoringRecord | null>();
+  // Taken over from an earlier attempt that failed or stopped part way.
+  return taken ? { ...taken, fresh: false } : null;
 }
 
 export async function markMonitoring(args: {
@@ -489,6 +508,35 @@ export async function markMonitoring(args: {
     { environment: args.environment, provider: args.provider, flightUid: args.flightUid },
     { $set: { ...args.set, lockUntil: null } },
   );
+}
+
+/**
+ * A provider callback asked us to re-check a flight. Allowed only for a flight we are monitoring
+ * under that rule, and at most once per cooldown, so a flood of callbacks cannot spend provider
+ * calls. One atomic update decides, so two callbacks at once cannot both pass.
+ */
+export async function acceptNudge(args: {
+  environment: Env;
+  provider: Provider;
+  ruleId: string;
+  now: Date;
+  cooldownMs: number;
+}): Promise<FlightMonitoringRecord | null> {
+  return FlightMonitoringModel.findOneAndUpdate(
+    {
+      environment: args.environment,
+      provider: args.provider,
+      ruleId: args.ruleId,
+      state: 'ACTIVE',
+      $or: [
+        { lastNudgeAt: null },
+        { lastNudgeAt: { $exists: false } },
+        { lastNudgeAt: { $lte: new Date(args.now.getTime() - args.cooldownMs) } },
+      ],
+    },
+    { $set: { lastNudgeAt: args.now, lastAttemptAt: args.now } },
+    { returnDocument: 'after' },
+  ).lean<FlightMonitoringRecord | null>();
 }
 
 /** Failed try: back off, and after too many tries leave it for an operator. */
@@ -539,7 +587,7 @@ export async function claimDueChecks(args: {
         nextActionAt: { $lte: args.now },
         $or: [{ lockUntil: null }, { lockUntil: { $lt: args.now } }],
       },
-      { $set: { lockUntil: new Date(args.now.getTime() + LOCK_MS) } },
+      { $set: { lockUntil: new Date(args.now.getTime() + LOCK_MS), lastAttemptAt: args.now } },
       { sort: { nextActionAt: 1 }, returnDocument: 'after' },
     ).lean<FlightMonitoringRecord | null>();
     if (!m) break;
@@ -599,4 +647,33 @@ export async function getFlight(environment: Env, flightUid: string) {
     environment,
     flightUid,
   }).lean<FlightInstanceRecord | null>();
+}
+
+/**
+ * Takes one call from today's budget. Returns false once the cap is reached, so the caller stops
+ * without calling the provider. Atomic, so several workers cannot overspend. A cap of 0 means none.
+ */
+export async function takeProviderBudget(args: {
+  environment: Env;
+  provider: Provider;
+  cap: number;
+  now: Date;
+}): Promise<boolean> {
+  if (args.cap <= 0) return true;
+  const day = args.now.toISOString().slice(0, 10);
+  try {
+    const row = await ProviderUsageModel.findOneAndUpdate(
+      { environment: args.environment, provider: args.provider, day, calls: { $lt: args.cap } },
+      {
+        $inc: { calls: 1 },
+        $setOnInsert: { expireAt: new Date(args.now.getTime() + 40 * 86_400_000) },
+      },
+      { upsert: true, new: true },
+    );
+    return Boolean(row);
+  } catch (e) {
+    // The day's row exists and is full: the upsert tried to create a second one.
+    if (isDuplicate(e)) return false;
+    throw e;
+  }
 }

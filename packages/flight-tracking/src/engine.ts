@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { CanonicalEvent } from '@izhinga/contracts';
 import {
+  acceptNudge,
   applyToSnapshot,
   claimDueChecks,
   claimInboxEvent,
@@ -18,6 +19,8 @@ import {
   type TrackingEnvironment,
 } from '@izhinga/database';
 import { applyPatch, isTerminal } from './reducer';
+import { nextCheckAt } from './schedule';
+import { describeChanges } from './change-events';
 import { ProviderError, WebhookRejected, type FlightProvider, type FlightRef } from './provider';
 import type { Types } from 'mongoose';
 
@@ -26,15 +29,28 @@ export interface EngineSettings {
   provider: FlightProvider;
   windowHours: number;
   reconcileMinutes: number;
+  /** Least time between two re-checks caused by provider callbacks for one flight. Default 5. */
+  nudgeCooldownMinutes?: number;
   /** After a final result, monitoring stays this long for corrections. */
   graceHours: number;
   now?: () => Date;
   /** Only codes and counts, never flight or traveller data. */
   log?: (event: string, data?: Record<string, unknown>) => void;
+  /** Something a person should look at. Same shape as `log`; the worker sends it as an error. */
+  alert?: (event: string, data?: Record<string, unknown>) => void;
 }
 
 /** How far ahead of our clock an event's own time may be. */
 const MAX_EVENT_SKEW_MS = 10 * 60_000;
+
+/** When this flight is to be checked next, counted from `from`. See schedule.ts. */
+const checkAfter = (s: EngineSettings, flight: FlightInstanceRecord, from: Date): Date =>
+  nextCheckAt({
+    from,
+    departureAt: flight.bookedDepartureAt,
+    arrivalAt: flight.bookedArrivalAt ?? null,
+    farMinutes: s.reconcileMinutes,
+  });
 
 const clock = (s: EngineSettings) => (s.now ?? (() => new Date()))();
 
@@ -106,6 +122,7 @@ export async function processEvent(
       now,
       merge: applyPatch,
       isTerminal,
+      describe: (b, a, c) => describeChanges(b, a, c),
     });
     const applied = res.changed.length > 0;
     const note = applied ? null : res.ignored.length > 0 ? 'older' : 'duplicate_state';
@@ -152,6 +169,7 @@ export async function ingestWebhook(
   headers: { get(name: string): string | null },
 ): Promise<{ duplicate: boolean }> {
   const event = s.provider.verifyAndParse(rawBody, headers);
+  if (event.refresh_only) return nudgeFlight(s, event.provider_rule_id);
   // A clock far in the future would beat every real update, so such an event is refused.
   if (Date.parse(event.source_event_at) > clock(s).getTime() + MAX_EVENT_SKEW_MS) {
     throw new WebhookRejected('malformed');
@@ -174,6 +192,43 @@ export async function ingestWebhook(
   return { duplicate: false };
 }
 
+/**
+ * A callback we could not fully verify. Its content is ignored. If it names a flight we are
+ * monitoring, and the cooldown allows, we ask the provider ourselves (an authenticated request)
+ * and store that answer instead. A fake callback can therefore never change what customers see.
+ */
+async function nudgeFlight(
+  s: EngineSettings,
+  ruleId: string | undefined,
+): Promise<{ duplicate: boolean }> {
+  if (!ruleId) throw new WebhookRejected('malformed');
+  const now = clock(s);
+  const m = await acceptNudge({
+    environment: s.environment,
+    provider: s.provider.name,
+    ruleId,
+    now,
+    cooldownMs: (s.nudgeCooldownMinutes ?? 5) * 60_000,
+  });
+  // Unknown rule, finished flight or inside the cooldown: nothing to do, and nothing is revealed.
+  if (!m) return { duplicate: true };
+  try {
+    const flight = await getFlight(s.environment, m.flightUid);
+    if (flight && (await lookupInto(s, flight))) {
+      await markMonitoring({
+        environment: s.environment,
+        provider: s.provider.name,
+        flightUid: m.flightUid,
+        set: { nextActionAt: checkAfter(s, flight, now) },
+      });
+    }
+  } catch (e) {
+    // The scheduled check will try again. Only a code is recorded.
+    s.log?.('FLIGHT_NUDGE_LOOKUP_FAILED', { code: errorCode(e) });
+  }
+  return { duplicate: false };
+}
+
 async function lookupInto(s: EngineSettings, flight: FlightInstanceRecord): Promise<boolean> {
   const look = await s.provider.lookupStatus(flightRefOf(flight));
   if (!look.available) return false;
@@ -188,8 +243,19 @@ async function lookupInto(s: EngineSettings, flight: FlightInstanceRecord): Prom
     now: clock(s),
     merge: applyPatch,
     isTerminal,
+    describe: (b, a, c) => describeChanges(b, a, c),
   });
   return true;
+}
+
+/**
+ * Looks one flight up now: one provider call, and the answer is recorded like any other. For a check
+ * by hand; the normal passes already do this on schedule. False when the flight is unknown or the
+ * provider has nothing for it.
+ */
+export async function refreshFlight(s: EngineSettings, flightUid: string): Promise<boolean> {
+  const flight = await getFlight(s.environment, flightUid);
+  return flight ? lookupInto(s, flight) : false;
 }
 
 const errorCode = (e: unknown) => (e instanceof ProviderError ? e.code : 'ERROR');
@@ -225,7 +291,9 @@ export async function activateFlights(
     try {
       const ref = flightRefOf(flight);
       await lookupInto(s, flight);
-      let rule = (await s.provider.findRules(ref))[0];
+      // Looking for an existing rule costs a provider call, so it is done only when an earlier
+      // attempt may have created one (it failed or stopped part way), never on a first try.
+      let rule = claim.fresh ? undefined : (await s.provider.findRules(ref))[0];
       rule ??= await s.provider.createAlertRule(ref);
       if (rule.providerFlightId)
         await setProviderFlightId(s.environment, flight.flightUid, rule.providerFlightId);
@@ -238,7 +306,7 @@ export async function activateFlights(
           ruleId: rule.ruleId,
           lastError: null,
           retryCount: 0,
-          nextActionAt: new Date(clock(s).getTime() + s.reconcileMinutes * 60_000),
+          nextActionAt: checkAfter(s, flight, clock(s)),
         },
       });
       activated++;
@@ -251,9 +319,8 @@ export async function activateFlights(
         code: errorCode(e),
         now: clock(s),
       });
-      s.log?.(r === 'degraded' ? 'FLIGHT_MONITORING_GAVE_UP' : 'FLIGHT_MONITORING_RETRY', {
-        code: errorCode(e),
-      });
+      if (r === 'degraded') s.alert?.('FLIGHT_MONITORING_GAVE_UP', { code: errorCode(e) });
+      else s.log?.('FLIGHT_MONITORING_RETRY', { code: errorCode(e) });
     }
   }
   return { activated, failed };
@@ -290,7 +357,7 @@ export async function reconcileFlights(
         provider: s.provider.name,
         flightUid: m.flightUid,
         set: {
-          nextActionAt: new Date(clock(s).getTime() + s.reconcileMinutes * 60_000),
+          nextActionAt: checkAfter(s, flight, clock(s)),
           lastError: null,
           retryCount: 0,
         },
@@ -299,13 +366,15 @@ export async function reconcileFlights(
     } catch (e) {
       failed++;
       // The last snapshot is kept; only the next try is pushed back.
-      await failMonitoring({
+      const r = await failMonitoring({
         environment: s.environment,
         provider: s.provider.name,
         flightUid: m.flightUid,
         code: errorCode(e),
         now: clock(s),
       });
+      // Retries are spaced out (up to an hour apart), so this is at most about one line an hour per flight.
+      if (r === 'degraded') s.alert?.('FLIGHT_RECHECK_FAILING', { code: errorCode(e) });
       await markMonitoring({
         environment: s.environment,
         provider: s.provider.name,

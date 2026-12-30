@@ -12,7 +12,6 @@ import { ApiError, ok, readJson, route } from '@/lib/api';
 import { requireApiClient } from '@/lib/api-client-auth';
 import { checkinEligible, indiaToday, toIntakeLegs } from '@/lib/booking-intake';
 import { releaseTrackedFlights, trackBookingFlights } from '@/lib/flight-tracking';
-import { rateLimit } from '@/lib/rate-limit';
 import { getDataKey } from '@/lib/runtime';
 
 const MAX_BODY_BYTES = 1024 * 1024;
@@ -26,7 +25,6 @@ const MAX_BODY_BYTES = 1024 * 1024;
 export const POST = route(
   async (ctx) => {
     const client = await requireApiClient(ctx.req);
-    await rateLimit(ctx, 'flight-booking', 120, 60);
     const input = await readJson(ctx.req, bookingIntakeSchema, MAX_BODY_BYTES);
     const actor = { clientId: client._id, requestId: ctx.requestId };
 

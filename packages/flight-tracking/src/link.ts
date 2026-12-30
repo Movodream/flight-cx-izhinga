@@ -1,12 +1,5 @@
 import type { DesiredSegment } from '@izhinga/database';
-import {
-  flightUidOf,
-  localToUtc,
-  minuteKey,
-  normaliseFlight,
-  segmentIdOf,
-  zoneForCountry,
-} from './identity';
+import { flightUidOf, localMinuteKey, localToUtc, normaliseFlight, segmentIdOf } from './identity';
 
 export interface PlainSegment {
   airline: string;
@@ -21,16 +14,14 @@ export interface PlainLeg {
   segments: PlainSegment[];
 }
 
-/** The booked times of a segment in UTC, using the airport's zone when we know it. */
+/** The booked times of a segment in UTC, using each airport's own zone (iata to IANA zone). */
 export function bookedTimes(
   seg: PlainSegment,
-  countries: Map<string, string>,
+  zones: Map<string, string>,
 ): { departureAt: Date; arrivalAt: Date | undefined; basis: 'zone_known' | 'assumed_utc' } | null {
-  const dep = localToUtc(seg.departs, zoneForCountry(countries.get(seg.from.toUpperCase())));
+  const dep = localToUtc(seg.departs, zones.get(seg.from.toUpperCase()));
   if (!dep) return null;
-  const arr = seg.arrives
-    ? localToUtc(seg.arrives, zoneForCountry(countries.get(seg.to.toUpperCase())))
-    : null;
+  const arr = seg.arrives ? localToUtc(seg.arrives, zones.get(seg.to.toUpperCase())) : null;
   return {
     departureAt: dep.at,
     arrivalAt: arr?.at,
@@ -42,17 +33,15 @@ export function bookedTimes(
 }
 
 /** The flights a booking's segments sit on. A segment without a usable time or number is skipped. */
-export function desiredSegments(
-  legs: PlainLeg[],
-  countries: Map<string, string>,
-): DesiredSegment[] {
+export function desiredSegments(legs: PlainLeg[], zones: Map<string, string>): DesiredSegment[] {
   const out: DesiredSegment[] = [];
   legs.forEach((leg, li) => {
     const legNo = leg.legNo ?? li + 1;
     leg.segments.forEach((seg, si) => {
-      const uid = flightUidOf(seg);
-      const times = bookedTimes(seg, countries);
-      const local = minuteKey(seg.departs);
+      const depZone = zones.get(seg.from.toUpperCase());
+      const uid = flightUidOf(seg, depZone);
+      const times = bookedTimes(seg, zones);
+      const local = localMinuteKey(seg.departs, depZone);
       if (!uid || !times || !local) return;
       const { carrier, number } = normaliseFlight(seg.airline, seg.flightNumber);
       out.push({

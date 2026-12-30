@@ -4,6 +4,8 @@ import { z } from 'zod';
 export const statusQuerySchema = z.object({
   izhinga_booking_id: z.string().trim().min(1).max(64),
   segment_id: z.string().trim().min(1).max(80).optional(),
+  /** Accepted for older callers. There is one answer; any other version is refused. */
+  response_version: z.literal('2').optional(),
 });
 
 export const OPERATIONAL_STATUSES = [
@@ -46,6 +48,10 @@ export const flightPatchSchema = z
     scheduled_arrival_at: isoOrNull,
     estimated_arrival_at: isoOrNull,
     actual_arrival_at: isoOrNull,
+    actual_runway_departure_at: isoOrNull,
+    actual_runway_arrival_at: isoOrNull,
+    actual_gate_departure_at: isoOrNull,
+    actual_gate_arrival_at: isoOrNull,
     departure_terminal: textOrNull,
     departure_gate: textOrNull,
     arrival_terminal: textOrNull,
@@ -90,6 +96,11 @@ export const canonicalEventSchema = z.object({
   flight_uid: z.string().trim().min(1).max(40).optional(),
   source_event_at: z.iso.datetime(),
   patch: flightPatchSchema,
+  /**
+   * The sender could not be proven, so nothing in the body may be used. It only says "something
+   * changed on this rule"; the real data is then fetched from the provider directly.
+   */
+  refresh_only: z.boolean().optional(),
 });
 export type CanonicalEvent = z.infer<typeof canonicalEventSchema>;
 
