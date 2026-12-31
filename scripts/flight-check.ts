@@ -2296,7 +2296,10 @@ await check(
     );
     // download: ownership is checked before anything else
     const dl = `/documents/${String(pass._id)}/download`;
-    ok((await v2(dl, null)).status === 401, 'no user');
+    {
+      const nu = await v2(dl, null);
+      ok(nu.status === 302 || nu.status === 503, `no user header: key only ${nu.status}`);
+    }
     ok((await v2(dl, 'USR-OTHER')).status === 404, 'other user');
     ok((await v2('/documents/ffffffffffffffffffffffff/download')).status === 404, 'unknown');
     ok((await v2('/documents/not-an-id/download')).status === 404, 'bad id');

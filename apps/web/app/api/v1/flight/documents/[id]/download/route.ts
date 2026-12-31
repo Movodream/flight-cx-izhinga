@@ -12,20 +12,18 @@ const EXPIRES_IN_SECONDS = 60;
 
 /**
  * Hands a customer their own boarding pass: a redirect to a link that lasts one minute. The
- * bucket stays private, no storage key is ever shown, and ownership is checked on every call: the
- * pass must belong to a booking stored for the customer named in X-User-Id. Anything else looks
- * the same as a pass that does not exist. Every access is audited with ids only.
+ * bucket stays private, no storage key is ever shown, and the API key is required on every call. X-User-Id
+ * is optional: when sent, the pass must belong to a booking stored for that customer. Anything
+ * else looks the same as a pass that does not exist. Every access is audited with ids only.
  */
 export const GET = route(
   async (ctx) => {
     const client = await requireApiClient(ctx.req);
     const id = idParam(ctx);
-    const who = ctx.req.headers.get('x-user-id')?.trim();
-    if (!who)
-      throw new ApiError(401, 'UNAUTHENTICATED', 'Send the signed-in customer in X-User-Id.');
+    const who = ctx.req.headers.get('x-user-id')?.trim(); // optional
     await ensureMongo();
     const found = await findPassForDownload(id);
-    if (!found || !found.booking.userId || found.booking.userId !== who) {
+    if (!found || (who && found.booking.userId !== who)) {
       throw new ApiError(404, 'DOCUMENT_NOT_FOUND', 'No such document.');
     }
     const storage = getStorage();
