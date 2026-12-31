@@ -10,7 +10,7 @@ import { getFlightProvider } from '@/lib/flight-tracking';
 import { ensureMongo, getEnv } from '@/lib/runtime';
 
 /**
- * FLT-06. The stored status of every flight in a booking, in travel order, for one customer. It
+ * FLT-06. The stored status of every flight in a booking, in travel order, in travel order. It
  * reads only what we hold: it never asks a provider, so an app refresh costs no provider call. A
  * flight with no data yet shows its booked times and STATUS_PENDING; old data is marked STALE.
  */
@@ -30,16 +30,12 @@ export const GET = route(
         'Send izhinga_booking_id (the id used when the booking was created). response_version, if sent, must be 2.',
       );
     }
-    // The customer is needed before anything is looked up, so a missing one never reveals whether a booking exists.
+    // X-User-Id is optional. When the app sends it, it must be the customer the booking was stored for.
     const who = ctx.req.headers.get('x-user-id')?.trim();
-    if (!who) {
-      throw new ApiError(401, 'UNAUTHENTICATED', 'Send the signed-in customer in X-User-Id.');
-    }
     const env = getEnv();
     await ensureMongo();
     const booking = await getBookingLite(parsed.data.izhinga_booking_id);
-    // A booking belongs to one customer: the app says whose it is, and it must match the booking.
-    if (!booking || !booking.userId || booking.userId !== who) {
+    if (!booking || (who && booking.userId !== who)) {
       throw new ApiError(404, 'BOOKING_NOT_FOUND', 'No booking with this id is stored.');
     }
     const providerConfigured =

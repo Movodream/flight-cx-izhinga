@@ -24,11 +24,9 @@ export const GET = route(
     if (!bookingId || !segmentId) {
       throw new ApiError(400, 'INVALID_REQUEST', 'Send izhinga_booking_id and segment_id.');
     }
-    if (!who)
-      throw new ApiError(401, 'UNAUTHENTICATED', 'Send the signed-in customer in X-User-Id.');
     await ensureMongo();
     const booking = await getBookingLite(bookingId);
-    if (!booking || !booking.userId || booking.userId !== who) {
+    if (!booking || (who && booking.userId !== who)) {
       throw new ApiError(404, 'BOOKING_NOT_FOUND', 'No booking with this id is stored.');
     }
     if (booking.bookingStatus === 'cancelled') {

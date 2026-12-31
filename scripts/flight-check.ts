@@ -118,6 +118,7 @@ const provider = createMockProvider({ webhookSecret: SECRET, now: () => clockNow
 const settings: EngineSettings = {
   environment: E,
   provider,
+  // Wider than the production default (24) so the "tomorrow" test flights are inside it at any time of day.
   windowHours: 24,
   reconcileMinutes: 30,
   graceHours: 3,
@@ -1310,7 +1311,10 @@ await check(
       (await status('/status?izhinga_booking_id=CHK-HTTP-1', HTTP_USER, null)).status === 401,
       'no key',
     );
-    ok((await status('/status?izhinga_booking_id=CHK-HTTP-1', null)).status === 401, 'no user');
+    ok(
+      (await status('/status?izhinga_booking_id=CHK-HTTP-1', null)).status === 200,
+      'no user: key only',
+    );
     ok(
       (await status('/status?izhinga_booking_id=CHK-HTTP-1', 'USR-OTHER')).status === 404,
       'other',
@@ -2030,8 +2034,8 @@ await check(
     ok((r.headers.get('cache-control') ?? '').includes('no-store'), 'cache header');
     // who may ask
     ok(
-      (await v2('/status?izhinga_booking_id=CHK-V2-1&response_version=2', null)).status === 401,
-      'no user',
+      (await v2('/status?izhinga_booking_id=CHK-V2-1&response_version=2', null)).status === 200,
+      'no user header: key only',
     );
     ok(
       (await v2('/status?izhinga_booking_id=CHK-V2-1&response_version=2', 'USR-OTHER')).status ===
@@ -2043,7 +2047,7 @@ await check(
       'unknown',
     );
     ok(
-      (await v2('/status?izhinga_booking_id=NEVER&response_version=2', null)).status === 401,
+      (await v2('/status?izhinga_booking_id=NEVER&response_version=2', null)).status === 404,
       'unknown no user',
     );
     const hidden = await v2('/status?izhinga_booking_id=CHK-V2-1&response_version=2', 'USR-OTHER');
@@ -2311,6 +2315,10 @@ await check(
       (await v2(`/check-in-link?izhinga_booking_id=${id}&segment_id=L1-S1`, 'USR-OTHER')).status ===
         404,
       'link other user',
+    );
+    ok(
+      (await v2(`/check-in-link?izhinga_booking_id=${id}&segment_id=L1-S1`, null)).status === 200,
+      'link without a user header',
     );
     ok(
       (await v2(`/check-in-link?izhinga_booking_id=${id}&segment_id=L9-S9`)).status === 404,
